@@ -41,8 +41,10 @@ function coord(v: unknown, ref: unknown) {
   return v != null && Number.isFinite(n) ? (['S', 'W'].includes(String(ref)) ? -Math.abs(n) : n) : null;
 }
 export async function pickPhoto(camera: boolean, gps: boolean): Promise<Photo | null> {
-  if (camera && (await Picker.requestCameraPermissionsAsync()).status !== 'granted')
-    throw Error('camera');
+  if (camera) {
+    const permission = await Picker.requestCameraPermissionsAsync();
+    if (!permission.granted) throw Error(permission.canAskAgain ? 'camera' : 'camera_settings');
+  }
   const options: Picker.ImagePickerOptions = {
     mediaTypes: ['images'],
     quality: 0.72,

@@ -297,6 +297,9 @@ export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=f
           void pick(f)
         }}
       />
+      {!galleryOnly && error && !window.isSecureContext && <a href={`exp://${window.location.hostname}:8081/--/post`}>
+        {lang === 'tr' ? 'GPS için Expo Go’da aç' : 'Open in Expo Go for GPS'}
+      </a>}
       {busy && <small role="status">{tracks.current ? t.opening : t.locating}</small>}
       {error && (
         <small role="alert" style={{ color: '#9d3430' }}>

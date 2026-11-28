@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Platform, Switch } from 'react-native';
+import { Image, Linking, Platform, Switch } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useApp } from '../src/context';
 import {
@@ -69,6 +69,7 @@ export default function Post() {
     [floor, setFloor] = useState(''),
     [room, setRoom] = useState(''),
     [gps, setGps] = useState(true),
+    [cameraSettings, setCameraSettings] = useState(false),
     [result, setResult] = useState<Result | null>(null),
     [a, setA] = useState<ItemAnalysis | null>(null),
     [busy, setBusy] = useState(''),
@@ -155,18 +156,18 @@ export default function Post() {
   }
   async function choose(camera: boolean) {
     if (busy) return;
+    setCameraSettings(false);
     setBusy('capture');
     setFail('');
     try {
-      const p = await pickPhoto(camera, gps);
+      const p = await pickPhoto(camera, !lost && gps);
       if (p) receive(p);
-    } catch {
-      setFail(
-        t(
-          'Fotoğraf açılamadı. İzinleri kontrol et veya galeriden bir fotoğraf seç.',
-          'Could not open the photo. Check permissions or choose an image from your library.',
-        ),
-      );
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : '';
+      setCameraSettings(reason === 'camera_settings');
+      setFail(reason.startsWith('camera')
+        ? t('Kamera izni kapalı. Cihaz ayarlarından kameraya izin verebilirsin.', 'Camera access is off. You can allow it in device settings.')
+        : t('Fotoğraf açılamadı. Galeriden başka bir fotoğraf seçebilirsin.', 'Could not open the photo. Try another image from your library.'));
     } finally {
       setBusy('');
     }
@@ -680,14 +681,12 @@ export default function Post() {
                 ) : (
                   <Stack>
                     <Row wrap>
-                      {!lost && (
                         <Action
                           icon="camera-outline"
                           label={t('Fotoğraf çek', 'Take photo')}
                           onPress={() => choose(true)}
                           disabled={!!busy}
                         />
-                      )}
                       <Action
                         tone="light"
                         icon="images-outline"
@@ -696,6 +695,7 @@ export default function Post() {
                         disabled={!!busy}
                       />
                     </Row>
+                    {cameraSettings && <Action tone="light" label={t('Cihaz ayarlarını aç', 'Open device settings')} onPress={() => void Linking.openSettings()} />}
                     {!lost && (
                       <Row>
                         <Switch
