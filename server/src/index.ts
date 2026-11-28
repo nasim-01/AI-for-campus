@@ -101,6 +101,8 @@ const lostBody = z.object({
   itemId: short.nullish(),
   lastSeenAt: date.nullish(),
   lastSeenPlaceId: placeId.nullish(),
+  lastSeenFloor: z.number().int().min(0).max(100).nullish(),
+  lastSeenRoom: z.string().trim().max(120).nullish(),
   likelyPlaceIds: z.array(placeId).max(25).default([]),
 })
 function readImage(text: string, mime?: string) {
@@ -284,6 +286,8 @@ api.post('/lost', (req, res) => {
     analysis: analysis(b.analysis),
     lastSeenAt: b.lastSeenAt ?? null,
     lastSeenPlaceId: b.lastSeenPlaceId ?? null,
+    lastSeenFloor: b.lastSeenFloor ?? null,
+    lastSeenRoom: b.lastSeenRoom || null,
     likelyPlaceIds: [...new Set(b.likelyPlaceIds)],
     status: 'open',
     createdAt: now(),
@@ -442,25 +446,21 @@ app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     return
   }
   if (err instanceof z.ZodError) {
-    res
-      .status(400)
-      .json({
-        error: trText(l, 'Gönderilen alanları kontrol edin.', 'Check the submitted fields.'),
-        fields: err.issues.map((i) => i.path.join('.')).slice(0, 10),
-      })
+    res.status(400).json({
+      error: trText(l, 'Gönderilen alanları kontrol edin.', 'Check the submitted fields.'),
+      fields: err.issues.map((i) => i.path.join('.')).slice(0, 10),
+    })
     return
   }
   const code = (err as { status?: number })?.status ?? 500
   if (code >= 500)
     console.error('Request failed', req.method, req.path, err instanceof Error ? err.name : 'error')
-  res
-    .status(code)
-    .json({
-      error:
-        code === 413
-          ? trText(l, 'Dosya çok büyük.', 'File too large.')
-          : trText(l, 'İstek tamamlanamadı.', 'Request could not be completed.'),
-    })
+  res.status(code).json({
+    error:
+      code === 413
+        ? trText(l, 'Dosya çok büyük.', 'File too large.')
+        : trText(l, 'İstek tamamlanamadı.', 'Request could not be completed.'),
+  })
 })
 const port = Number(process.env.PORT || 4000)
 app.listen(port, process.env.REFIND_HOST || '0.0.0.0', () => {

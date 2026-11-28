@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { assist } from '../src/assist'
 import { analysis, db, personal, seed, now, type InternalFound, type InternalLost } from '../src/data'
 import { reset } from '../src/history'
-import { compare } from '../src/engine'
+import { compare, enqueue, resetEngine, sweep } from '../src/engine'
 import { localized } from '../src/i18n'
 import { publicFound, stats } from '../src/stats'
 import { claimView } from '../src/claims'
@@ -90,6 +91,92 @@ test('regenerating the history reproduces the reporting series and public record
     db.found.filter((f) => f.synthetic),
     first,
   )
+})
+test('offline matching recognizes a porcelain espresso set across languages, without promoting unrelated classroom objects', async () => {
+  reset()
+  const lost: InternalLost = {
+    ...db.lost[0],
+    analysis: inferItem(
+      'Kahverengi porselen espresso fincanımı Mühendislik Fakültesindeki sınıfta unuttum. Küçük beyaz bir tabağı var.',
+      'tr',
+    ),
+    lastSeenAt: new Date(Date.now() - 15 * 60000).toISOString(),
+    lastSeenPlaceId: 'eng',
+    likelyPlaceIds: ['eng'],
+  }
+  const found: InternalFound = {
+    ...db.found[0],
+    foundPlaceId: 'eng',
+    foundAt: now(),
+    analysis: analysis({
+      title: 'Kırmızı porselen fincan ve tabak',
+      subcategory: 'kahve fincanı',
+      category: 'other',
+      color: 'kırmızı',
+      material: 'porselen',
+      features: ['küçük tabak'],
+      keywords: ['mutfak', 'içecek', 'kahve'],
+    }),
+  }
+  const result = compare(lost, found)
+  assert.ok(result.probability >= 70 && result.probability < 80, JSON.stringify(result))
+  const english = analysis({
+    title: 'Espresso cup',
+    category: 'other',
+    subcategory: 'coffee cup',
+    color: 'red',
+    material: 'porcelain',
+    publicDescription: 'It comes with a white saucer.',
+    keywords: ['demitasse'],
+  })
+  assert.ok(compare(lost, { ...found, analysis: english }).probability >= 70)
+  const sameColor = compare(lost, { ...found, analysis: { ...english, color: 'brown' } })
+  assert.ok(sameColor.probability > result.probability)
+  for (const wrong of [
+    { title: 'Brown porcelain vase', material: 'porcelain', features: ['small white saucer'] },
+    { title: 'Brown folding umbrella', material: 'metal', features: ['small white dots'] },
+    { title: 'Brown ceramic plate', material: 'porcelain', features: [] },
+    { title: 'Clear pencil case', material: 'plastic', features: ['cup-shaped sticker'] },
+  ]) {
+    const analysisWrong = analysis({
+      ...wrong,
+      category: 'other',
+      color: 'brown',
+      keywords: ['Mühendislik', 'sınıfta'],
+    })
+    assert.ok(compare(lost, { ...found, analysis: analysisWrong }).probability < 50, wrong.title)
+  }
+  resetEngine()
+  db.lost = [{ ...lost, id: 'classroom-lost', ownerId: 'u_elif' }]
+  db.found = [{ ...found, id: 'classroom-found', finderId: 'u_can' }]
+  enqueue('found', 'classroom-found', 'tr')
+  await nextTurn()
+  assert.equal(db.matches[0].probability, result.probability)
+  assert.match(db.matches[0].reason, /renkler farklı/)
+  assert.ok(db.notifications.some((n) => n.userId === 'u_elif' && n.kind === 'match'))
+})
+test('fixture sweeps and temporally impossible candidates consume no provider calls', async () => {
+  reset()
+  resetEngine()
+  sweep()
+  await nextTurn()
+  assert.ok(!db.events.some((e) => e.kind === 'provider_fallback'))
+  db.events = []
+  const found = { ...db.found[0], id: 'previous-day', finderId: 'u_can', foundAt: '2026-01-01T09:00:00Z' }
+  db.lost = [
+    {
+      ...db.lost[0],
+      id: 'next-day',
+      ownerId: 'u_elif',
+      analysis: found.analysis,
+      lastSeenAt: '2026-01-02T09:00:00Z',
+    },
+  ]
+  db.found = [found]
+  enqueue('found', found.id, 'en')
+  await nextTurn()
+  assert.ok(db.events.some((e) => e.kind === 'scored' && e.textEn.includes('0 candidates')))
+  assert.ok(!db.events.some((e) => e.kind === 'provider_fallback'))
 })
 test('identity text and unredacted photos stay private on every public listing', () => {
   reset()

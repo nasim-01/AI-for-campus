@@ -1,3 +1,4 @@
+import { primaryColor, offlineComparison } from './similarity'
 import { z } from 'zod'
 import { aiJson } from './ai'
 import {
@@ -104,36 +105,8 @@ export async function analyze(
   if (input.image) return null
   return { data: inferItem(input.text ?? '', lang), provider: 'fallback', ms: 0 }
 }
-const colors = [
-  'navy blue',
-  'white',
-  'black',
-  'grey',
-  'blue',
-  'red',
-  'silver',
-  'green',
-  'brown',
-  'pink',
-  'yellow',
-  'purple',
-  'orange',
-  'transparent',
-]
 const featureWords =
-  /çıkartma|çıkarma|sticker|etiket|çizik|scratch|ezik|dent|yıldız|star|desen|engraving|kazıma|çatlak|crack|band/i
-export function primaryColor(text: string) {
-  const s = ' ' + normalize(text) + ' '
-  const choices = colors
-    .flatMap((c) =>
-      [c, localized(c, 'tr')].map((alias) => ({
-        c,
-        index: s.search(new RegExp('\\b' + normalize(alias) + '\\b')),
-      })),
-    )
-    .filter((v) => v.index >= 0)
-  return choices.sort((a, b) => a.index - b.index)[0]?.c ?? ''
-}
+  /çıkartma|çıkarma|sticker|etiket|çizik|scratch|ezik|dent|yıldız|star|desen|engraving|kazıma|çatlak|crack|band|tabağ|tabak|saucer/i
 function explicitModel(s: string) {
   const airpods =
     /\bairpods?\s*(pro|max)?\s*(?:\(?\s*(\d)(?:st|nd|rd|th)?\s*(?:\.\s*nesil|nesil|gen(?:eration)?)?)?/i.exec(
@@ -240,45 +213,32 @@ export function inferItem(text: string, lang: Lang): ItemAnalysis {
   })
 }
 export function compact(a: ItemAnalysis) {
-  const { title, category, subcategory, color, brand, model, features, keywords } = safeAnalysis(a)
-  return { title, category, subcategory, color, brand, model, features, keywords }
-}
-export function tokenSet(a: ItemAnalysis) {
-  // English and Turkish seed equivalents map to one vocabulary for offline comparisons.
-  const values = a.keywords.length
-    ? a.keywords
-    : [a.title, a.color, a.brand ?? '', a.model ?? '', ...a.features]
-  return new Set(values.flatMap((t) => normalize(localized(t, 'en')).split(/[^a-z0-9]+/)).filter(Boolean))
-}
-export function ruleVisual(a: ItemAnalysis, b: ItemAnalysis) {
-  const x = tokenSet(a),
-    y = tokenSet(b),
-    same = [...x].filter((t) => y.has(t)).length
-  let score = Math.round((100 * same) / Math.max(1, new Set([...x, ...y]).size))
-  if (normalize(localized(a.title, 'en')) === normalize(localized(b.title, 'en'))) score = 100
-  if (a.model && b.model && normalize(a.model) === normalize(b.model)) score = Math.max(90, score)
-  const ac = primaryColor(a.color),
-    bc = primaryColor(b.color)
-  const sameColor = ac && bc && (ac === bc || (ac.includes('blue') && bc.includes('blue')))
-  // A human's description and a camera's caption often have very different token counts.
-  // Give corroborated physical attributes weight even when Jaccard overlap is sparse.
-  if (a.category === b.category && a.category !== 'other' && sameColor) {
-    const sameSub =
-      a.subcategory &&
-      b.subcategory &&
-      normalize(localized(a.subcategory, 'en')) === normalize(localized(b.subcategory, 'en'))
-    const specific =
-      (a.category !== 'electronics' && a.category !== 'stationery') ||
-      (sameSub && a.subcategory !== a.category)
-    if (specific) score = Math.max(score, 55)
+  const {
+    title,
+    category,
+    subcategory,
+    color,
+    secondaryColor,
+    brand,
+    model,
+    material,
+    publicDescription,
+    features,
+    keywords,
+  } = safeAnalysis(a)
+  return {
+    title,
+    category,
+    subcategory,
+    color,
+    secondaryColor,
+    brand,
+    model,
+    material,
+    publicDescription,
+    features,
+    keywords,
   }
-  if (ac && bc && !sameColor) score = Math.min(score, 29)
-  if (
-    (a.brand && b.brand && normalize(a.brand) !== normalize(b.brand)) ||
-    (a.model && b.model && normalize(a.model) !== normalize(b.model))
-  )
-    score = Math.min(29, score)
-  return score
 }
 type ItemRecord = InternalFound | InternalLost
 const brief = (x: ItemRecord, lang: Lang) => ({
@@ -294,22 +254,13 @@ export async function scoreCandidates(x: ItemRecord, ys: ItemRecord[], lang: Lan
   const result = await task(
     'matching',
     scoreSchema,
-    `Score the likelihood these describe the same physical item from appearance alone. Different model, color or brand usually score below 30; shared distinctive features score 85+. The server separately scores time and place. For every candidate return {"results":[{"id":"candidate id","visual":0,"reason":"one concise decisive feature"}]}. ${language(lang)}`,
+    `Score the likelihood these describe the same physical item from appearance alone. Different object type, brand or model usually scores below 30. A conflicting color reduces confidence, but allow a possible match when object type, material and a separate accessory or mark all agree. Shared distinctive features score 85+. The server separately scores time and place. For every candidate return {"results":[{"id":"candidate id","visual":0,"reason":"one concise decisive feature; mention a meaningful conflict"}]}. ${language(lang)}`,
     { target: brief(x, lang), candidates: ys.map((y) => brief(y, lang)) },
   )
   return ys.map((y) => {
     const hit = result?.data.results.find((r) => r.id === y.id)
-    const visual = hit?.visual ?? ruleVisual(x.analysis, y.analysis)
-    const reason =
-      hit?.reason ??
-      (visual >= 70
-        ? trText(
-            lang,
-            'Eşyanın tanımı ve ayırt edici özellikleri örtüşüyor.',
-            'The descriptions and identifying features agree.',
-          )
-        : trText(lang, 'Eşya tanımları kısmen örtüşüyor.', 'The descriptions share some attributes.'))
-    return { id: y.id, visual, reason, provider: hit ? result!.provider : 'fallback' }
+    if (hit) return { id: y.id, visual: hit.visual, reason: hit.reason, provider: result!.provider }
+    return { id: y.id, ...offlineComparison(x.analysis, y.analysis, lang), provider: 'fallback' }
   })
 }
 const verdictSchema = z.object({

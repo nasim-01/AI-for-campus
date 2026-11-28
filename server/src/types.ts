@@ -77,6 +77,7 @@ export interface LostReport {
   id: string; ownerId: string; itemId: string | null;
   analysis: ItemAnalysis;                        // owner's own (secret included, owner-only)
   lastSeenAt: string | null; lastSeenPlaceId: string | null;
+  lastSeenFloor?: number | null; lastSeenRoom?: string | null;
   likelyPlaceIds: string[];                      // ranked, from the AI retrace
   status: LostStatus; createdAt: string; resolvedAt: string | null;
   synthetic?: boolean;

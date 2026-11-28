@@ -8,11 +8,13 @@ import {
   place,
   uid,
   now,
+  seed,
   type InternalLost,
   type InternalFound,
 } from './data'
 import { bi, localized, trText, type Lang } from './i18n'
-import { scoreCandidates, ruleVisual } from './tasks'
+import { scoreCandidates } from './tasks'
+import { ruleVisual, offlineComparison } from './similarity'
 import type { MatchBreakdown, ItemAnalysis, Match } from './types'
 export const compatible = (a: ItemAnalysis, b: ItemAnalysis) =>
   a.category === b.category || a.category === 'other' || b.category === 'other'
@@ -59,6 +61,7 @@ type Job = { type: 'lost' | 'found'; id: string; lang: Lang; revision: number; s
 type Visual = { visual: number; reason: string; provider: string }
 const queue: Job[] = []
 const scores = new Map<string, Visual>()
+const seedIds = new Set<string>([...seed.lost, ...seed.found].map((record) => record.id))
 let busy = false
 export function resetEngine() {
   queue.length = 0
@@ -160,12 +163,28 @@ async function run(j: Job) {
         )
   )
     .filter((c) => compatible(c.analysis, subject.analysis))
+    .filter((c) => {
+      const lost = (isFound ? c : subject) as InternalLost
+      const found = (isFound ? subject : c) as InternalFound
+      // Immutable timestamps already cap these pairs at 20%, below every display threshold.
+      return !lost.lastSeenAt || Date.parse(found.foundAt) >= Date.parse(lost.lastSeenAt)
+    })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 25)
   const key = (id: string) => (isFound ? j.id + '/' + id : id + '/' + j.id)
   const fresh = candidates.filter((c) => !scores.has(key(c.id)))
-  if (fresh.length) {
-    const results = await scoreCandidates(subject, fresh, j.lang)
+  // Both halves of a fixture pair are known at boot. Sweeping those pairs needs
+  // no external request. New uploads and reports still use the configured model.
+  const online = fresh.filter((c) => !(j.sweep && seedIds.has(subject.id) && seedIds.has(c.id)))
+  for (const c of fresh) {
+    if (online.includes(c)) continue
+    scores.set(key(c.id), {
+      ...offlineComparison(subject.analysis, c.analysis, j.lang),
+      provider: 'fallback',
+    })
+  }
+  if (online.length) {
+    const results = await scoreCandidates(subject, online, j.lang)
     if (j.revision !== db.revision) return
     for (const r of results) scores.set(key(r.id), r)
   }
