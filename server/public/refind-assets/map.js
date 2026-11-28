@@ -1,0 +1,115 @@
+const embed = params.get('embed') === '1';
+const layers = new Set((params.get('layers') ?? 'heat,held,found').split(',').filter(k=>layerNames[k]));
+const focusIds = (params.get('focus') || '').split(',').filter(Boolean);
+const days = Math.max(1,Math.min(365,Number(params.get('days'))||30));
+const mapUser = params.get('user') || params.get('userId') || 'u_elif';
+let trail = [];
+try {const raw=JSON.parse(params.get('trail') || '[]');if(Array.isArray(raw))trail=raw.filter(s=>s && typeof s.placeId==='string').sort((a,b)=>String(a.start).localeCompare(String(b.start)))} catch {}
+$('brand').innerHTML=brand;
+$('mapTitle').textContent=t('Kampüs haritası','Campus map');
+document.title='Refind · '+$('mapTitle').textContent;
+$('langButtons').innerHTML=languageButtons();
+$('mapHeader').hidden=embed;
+$('layerControls').hidden=embed;
+$('mapLegend').hidden=embed && params.get('compact')==='1';
+if(params.has('height') && !embed)document.body.style.minHeight=Math.min(1800,Math.max(180,Number(params.get('height'))||180))+'px';
+$('map').setAttribute('aria-label',$('mapTitle').textContent);
+$('resetMap').innerHTML=icon('target',17);
+$('resetMap').title=$('resetMap').ariaLabel=t('Kampüse ortala','Center campus');
+const extent=[[37.7255,29.082],[37.7535,29.122]];
+const map = L.map('map',{zoomControl:false,minZoom:15,maxZoom:19,zoomSnap:.25,zoomDelta:.5,scrollWheelZoom:!embed,maxBounds:extent,maxBoundsViscosity:.9}).setView([37.7397,29.1026],16.5);
+map.attributionControl.setPrefix(false);
+L.imageOverlay('/refind-assets/campus.svg',extent,{attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(map);
+L.control.zoom({position:'bottomright',zoomInTitle:t('Yaklaş','Zoom in'),zoomOutTitle:t('Uzaklaş','Zoom out')}).addTo(map);
+let places=[], points=[], heat=null, centered=false, pending=0;
+const markers=L.layerGroup().addTo(map);
+let selected=null;
+function centerMap() {
+  const focused=focusIds.map(id=>places.find(p=>p.id===id)).filter(Boolean);
+  const stops=layers.has('trail') ? trail.map(s=>places.find(p=>p.id===s.placeId)).filter(Boolean) : [];
+  const targets=focused.length?focused:stops.length?stops:places;
+  if(targets.length===1) map.setView([targets[0].lat,targets[0].lng],17.5);
+  else if(targets.length) map.fitBounds(targets.map(p=>[p.lat,p.lng]),{padding:[30,23],maxZoom:17.25,animate:false});
+}
+$('resetMap').onclick=centerMap;
+function notify(id) {
+  selected=id;
+  const data={type:'place',placeId:id};
+  if(window.parent!==window)window.parent.postMessage(data,'*');
+  window.ReactNativeWebView?.postMessage(JSON.stringify(data));
+}
+function popupTitle(p) {return '<p class="map-popup-kind">'+(p.isOfficialDesk?t('Kayıp eşya danışması','Lost & found desk'):t('Kampüs noktası','Campus place'))+'</p><h2>'+escapeHTML(placeName(p))+'</h2><p>'+escapeHTML(p.name)+'</p>'}
+function makeMarker(p,options,content) {
+  const m=L.marker([p.lat,p.lng],{title:placeName(p),alt:placeName(p),...options}).addTo(markers);
+  m.bindPopup(content).on('click',()=>notify(p.id));
+  return m;
+}
+function divIcon(css,html,size,anchor) {return L.divIcon({className:css,html,iconSize:[size,size],iconAnchor:anchor || [size/2,size/2]})}
+function updateControls() {
+  $('layerControls').innerHTML=['heat','held','lost','found',...(trail.length?['trail']:[]),...(focusIds.length?['retrace']:[])].map(k=>'<button class="chip" data-layer="'+k+'" aria-pressed="'+layers.has(k)+'">'+layerName(k)+'</button>').join('');
+  $('mapLegend').innerHTML=[...layers].map(k=>'<span class="key '+k+'"><i></i>'+layerName(k)+'</span>').join('');
+  if(!layers.size)$('mapLegend').hidden=true; else $('mapLegend').hidden=embed && params.get('compact')==='1';
+}
+$('layerControls').addEventListener('click',e=>{
+ const key=e.target.closest('[data-layer]')?.dataset.layer;if(!key)return;
+ if(layers.has(key))layers.delete(key);else layers.add(key);
+ updateControls();draw();loadMap();
+});
+function draw() {
+  const openAt=map._popup?.isOpen()?map._popup.getLatLng():null;
+  markers.clearLayers();if(heat){heat.remove();heat=null}
+  const lost=points.filter(p=>p.kind==='lost');
+  if(layers.has('heat') && lost.length) {
+    const freq=new Map();
+    lost.forEach(p=>{const key=[p.lat,p.lng].join(',');freq.set(key,(freq.get(key)||0)+Math.max(1,p.weight||1))});
+    const max=Math.max(...freq.values());
+    heat=L.heatLayer([...freq].map(([key,n])=>[...key.split(',').map(Number),n/max]),{radius:32,blur:22,maxZoom:16,minOpacity:.32,gradient:{.2:'#fcefc2',.45:'#e4b346',.7:'#db783e',1:'#ac3e70'}}).addTo(map);
+  }
+  for(const p of places) {
+    const held=points.find(pt=>pt.placeId===p.id && pt.kind==='held');
+    let body=popupTitle(p);
+    if(p.isOfficialDesk && layers.has('held')){
+      body+='<p><strong>'+fmt(held?.weight||0)+'</strong> '+t('emanet eşya','items in custody')+'</p>';
+      const cats=held?.categoryCounts || {};
+      body+='<ul>'+Object.entries(cats).map(([key,n])=>'<li>'+escapeHTML(category(key))+' · '+fmt(n)+'</li>').join('')+'</ul>';
+    }
+    const showCount=p.isOfficialDesk && layers.has('held');
+    const opts=showCount ? {icon:divIcon('marker-box',fmt(held?.weight||0),23),zIndexOffset:350} : p.isOfficialDesk ? {icon:divIcon('marker-box','',12),zIndexOffset:220} : null;
+    let m;
+    if(opts)m=makeMarker(p,opts,body);
+    else {m=L.circleMarker([p.lat,p.lng],{radius:4,color:'#596954',weight:1.6,fillColor:'#fff',fillOpacity:.9}).addTo(markers).bindPopup(body).on('click',()=>notify(p.id))}
+    const label=['security','library','eng','sports','yemekhane','tip','teknoloji','main-gate'].includes(p.id);
+    m.bindTooltip(escapeHTML(placeName(p)),{permanent:label,className:'place-label',direction:['security','yemekhane','teknoloji'].includes(p.id)?'top':'bottom',offset:[0,0],opacity:1});
+    for(const kind of ['lost','found']) {
+      if(!layers.has(kind))continue;
+      const reports=points.filter(pt=>pt.kind===kind && pt.placeId===p.id).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+      if(!reports.length)continue;
+      const title='<p class="map-popup-kind">'+layerName(kind)+' · '+fmt(reports.length)+'</p><h2>'+escapeHTML(placeName(p))+'</h2>';
+      makeMarker(p,{icon:divIcon('point-dot '+kind,'',10,kind==='found'?[-7,7]:[17,7]),zIndexOffset:200},title+'<ul>'+reports.map(pt=>'<li>'+escapeHTML(pt.title)+' · '+day(pt.at)+'</li>').join('')+'</ul>');
+    }
+  }
+  if(layers.has('trail')){
+    const stops=trail.map(s=>({...s,p:places.find(p=>p.id===s.placeId)})).filter(s=>s.p);
+    L.polyline(stops.map(s=>[s.p.lat,s.p.lng]),{color:'#b4236e',weight:3,opacity:.75}).addTo(markers);
+    stops.forEach((s,i)=>makeMarker(s.p,{icon:divIcon('rank-box trail',i+1,21),zIndexOffset:420+i},popupTitle(s.p)+'<p>'+time(s.start)+'</p>'));
+  }
+  focusIds.forEach((id,i)=>{const p=places.find(p=>p.id===id);if(p)makeMarker(p,{icon:divIcon('rank-box focus',i+1,25),zIndexOffset:500},popupTitle(p))});
+  if(openAt && selected) {
+    const marker=markers.getLayers().find(m=>m.getLatLng && m.getPopup && m.getPopup() && m.getLatLng().equals(openAt));
+    marker?.openPopup();
+  }
+}
+async function loadMap() {
+  const seq=++pending;
+  const ask=new Set([...layers].filter(k=>['lost','found','held'].includes(k)));
+  if(layers.has('heat'))ask.add('lost');
+  try{
+    const [rows,data]=await Promise.all([places.length?places:api('/places',mapUser),ask.size?api('/map/points?days='+days+'&layers='+[...ask].join(','),mapUser):[]]);
+    if(seq!==pending)return;
+    places=rows;points=data;if(!centered){centerMap();centered=places.length>0}
+    if(!map._popup?.isOpen())draw();
+    $('network').hidden=true;
+  }catch{if(seq===pending){$('network').hidden=false;$('network').textContent=t('Yeniden bağlanıyor…','Reconnecting…')}}
+}
+updateControls();loadMap();setInterval(loadMap,15000);
+new ResizeObserver(()=>{map.invalidateSize();if(!centered)centerMap()}).observe($('map'));
