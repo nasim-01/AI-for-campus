@@ -2,7 +2,9 @@
   "name": "refind-campus-demo",
   "version": "1.0.0",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "setup": "npm ci --prefix server && npm ci --prefix app",
     "build": "npm run build --prefix app",
@@ -13,5 +15,8 @@
     "typecheck": "npm run typecheck --prefix server && npm run typecheck --prefix app",
     "test:ai": "node --import ./server/node_modules/tsx/dist/loader.mjs --test server/test/ai.test.ts",
     "test": "node --import ./server/node_modules/tsx/dist/loader.mjs --test server/test/*.test.ts server/test/*.test.mjs"
+  },
+  "dependencies": {
+    "pptxgenjs": "^3.12.0"
   }
 }
