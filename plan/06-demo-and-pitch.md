@@ -17,7 +17,7 @@
 every building, or posting in a group where it's buried in minutes. And the university has no idea how big this problem is."
 
 **0:20 — Solution (15 s)**
-"This is **Backtrack, the AI that remembers where you left it.** It's built for PAÜ, on PAÜ's real buildings."
+"This is **Refind, the AI that remembers where you left it.** It's built for PAÜ, on PAÜ's real buildings."
 
 **0:35 — Scene 1: instant match (35 s)** *(phone)*
 - The Trail tab: "This is Elif's day: Engineering, the Fuat Sezgin library on floor 2, the yemekhane, the sports hall. It stays on her phone."
@@ -44,7 +44,7 @@ every building, or posting in a group where it's buried in minutes. And the univ
 
 **3:30 — Business + close (25 s)**
 "Students use it free. **Universities pay** a per-campus licence: a digital intake log instead of the paper book, less work for the desk, and data on
-where things get lost. BYOK means the university controls the AI cost. Next: dorms, the PAÜ hospital, airports and malls. Backtrack: never lose it for long."
+where things get lost. BYOK means the university controls the AI cost. Next: dorms, the PAÜ hospital, airports and malls. Refind: never lose it for long."
 
 ## Rehearsal checklist
 - [ ] Two full runs with a reset between them. Time it.

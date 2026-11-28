@@ -1,7 +1,7 @@
-# 01 — Product: Backtrack
+# 01 — Product: Refind
 
 ## One-liner
-**Backtrack is the AI that remembers where you left it.** It's built for **Pamukkale Üniversitesi (PAÜ), Kınıklı campus**.
+**Refind is the AI that remembers where you left it.** It's built for **Pamukkale Üniversitesi (PAÜ), Kınıklı campus**.
 Your phone keeps a private trail of your day. Finders post a found item with one photo. A background matching engine ranks every
 found item against every lost report by the probability that it's the same object. Claims are checked by AI and confirmed by the campus
 lost-and-found desk. The university gets a live map and analytics of what gets lost, where and when.
@@ -21,7 +21,7 @@ lost-and-found desk. The university gets a live map and analytics of what gets l
 |---|---|---|---|
 | 1 | **AI image analysis with full metadata** | One photo → title, category/subcategory, colour, brand/model, material, condition, value tier, features, **OCR of visible text (names masked)**, urgency + reason, AI confidence, a suggested official drop-off desk, and a **secret verification detail** kept off the listing. Captured with it: **GPS lat/lng ± accuracy, altitude ± accuracy → estimated floor**, heading, time, nearest building + distance, source (GPS/EXIF). Plus a **prediction**: "ID cards found here are usually claimed within 5 h · 82% get back to their owner" (from campus history). | Scene 3: Can's Snap & Post on the laptop |
 | 2 | **Background matching engine** | Every new found post or lost report is queued and scored against every open candidate. **Probability = 50% AI visual/semantic similarity + 20% location + 15% time + 15% attributes**, with hard rules (found before last seen → impossible). Re-scored every 60 s as time passes. Notifies the owner at ≥ 70%. | Scene 3: the phone buzzes. The admin dashboard's live engine feed. The "Why we think it's yours" bars. |
-| 3 | **Ask Backtrack (AI assistant)** | "I lost my AirPods" → match cards with probabilities, or a **retrace** that ranks where you most likely left it (place + floor + reason) on a mini map → a one-tap lost report. | Scenes 1 and 2 |
+| 3 | **Ask Refind (AI assistant)** | "I lost my AirPods" → match cards with probabilities, or a **retrace** that ranks where you most likely left it (place + floor + reason) on a mini map → a one-tap lost report. | Scenes 1 and 2 |
 | 4 | **Private trail** | Today's places (with floor) + item signals (Bluetooth last connected, ID card swipes at the turnstile/yemekhane). **Stored only on the phone.** It's sent only inside the one assist request, and the server doesn't store it. Simulated in the demo, with a real GPS mode available. | Scene 2 |
 | 5 | **Smart campus map** | Real PAÜ buildings. Layers: **heatmap of lost-item frequency**, lost markers, found markers, **items accumulated at each desk** (count badges), your trail, retrace guesses. Live updates. | The Map tab on the phone, the admin dashboard |
 | 6 | **Secure ownership claims** | The owner answers a question about the secret detail → the **AI judges** (verdict + confidence + reason) → **the lost-and-found desk staff confirm or override** (staff always take precedence) → a **4-digit pickup code** at the desk. | Scene 3 ending: Ayşe approves on /admin, the code appears on Elif's phone |

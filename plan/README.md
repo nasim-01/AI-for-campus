@@ -1,6 +1,6 @@
-# Backtrack — plan
+# Refind — plan
 
-> **Backtrack: the AI that remembers where you left it.** Lost and found for **Pamukkale Üniversitesi (PAÜ), Kınıklı campus**.
+> **Refind: the AI that remembers where you left it.** Lost and found for **Pamukkale Üniversitesi (PAÜ), Kınıklı campus**.
 > A private trail of your day, one-photo AI listings with full metadata, a background probabilistic matching engine, a smart campus
 > heatmap, AI-plus-staff ownership claims, and a campus intelligence dashboard.
 
