@@ -99,10 +99,10 @@ export default function Trail() {
         title={isToday ? t('Bugünkü izim', 'Today’s trail') : t('Günlük izim', 'My trail')}
         sub={date}
         action={
-          <Tag
-            tone="green"
-            icon="lock-closed-outline"
-            label={t('Bu cihazda saklanır', 'Stored on this device')}
+          <Action
+            label={t('Kayıp bildir', 'Report a loss')}
+            icon="add-circle-outline"
+            onPress={() => router.push('/report-lost')}
           />
         }
       />
@@ -184,6 +184,11 @@ export default function Trail() {
       <TwoCol
         left={
           <Card>
+            <Tag
+              tone="green"
+              icon="lock-closed-outline"
+              label={t('Bu cihazda saklanır', 'Stored on this device')}
+            />
             <Section
               title={t('Zaman çizelgesi', 'Visit timeline')}
               extra={

@@ -3,7 +3,6 @@ import { Alert, Linking, Platform, Switch } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
 import { useApp } from '../src/context';
-import { OwnerReference } from '../src/owner-reference';
 import {
   Action,
   Card,
@@ -21,11 +20,12 @@ import {
   TwoCol,
   Txt,
 } from '../src/ui';
-import { catIcons, clock, floorLabel, emptyDay, request, translateSeed } from '../src/data';
+import { catIcons, emptyDay, request, translateSeed } from '../src/data';
 import { Icon } from '../src/ui';
 import { Status } from '../src/item-views';
+import { gpsHelp } from '../src/gps-help';
 import { locate } from '../src/native-capture';
-import type { Claim, LostReport, Match, FoundPost, CaptureMetadata } from '../src/types';
+import type { Claim, LostReport, FoundPost, CaptureMetadata } from '../src/types';
 export default function Me() {
   const {
     t,
@@ -36,19 +36,16 @@ export default function Me() {
     saveSettings,
     day,
     saveDay,
-    place,
     revision,
     refresh,
     error,
     trackingProblem,
-    lostPhotoDraft,
   } = useApp();
   const [address, setAddress] = useState(settings.base),
     [msg, setMsg] = useState(''),
     [busy, setBusy] = useState(''),
     [reports, setReports] = useState<LostReport[]>([]),
     [claims, setClaims] = useState<(Claim & { post?: FoundPost })[]>([]),
-    [matches, setMatches] = useState<(Match & { post: FoundPost })[]>([]),
     [coords, setCoords] = useState<Partial<CaptureMetadata> | null>(null),
     [localErr, setLocalErr] = useState(false);
   useEffect(() => {
@@ -59,16 +56,11 @@ export default function Me() {
   const load = React.useCallback(() => {
     let live = true;
     setLocalErr(false);
-    Promise.all([
-      api<LostReport[]>('/lost'),
-      api<(Claim & { post?: FoundPost })[]>('/claims'),
-      api<(Match & { post: FoundPost })[]>('/matches'),
-    ])
-      .then(([r, c, m]) => {
+    Promise.all([api<LostReport[]>('/lost'), api<(Claim & { post?: FoundPost })[]>('/claims')])
+      .then(([r, c]) => {
         if (live) {
           setReports(r);
           setClaims(c);
-          setMatches(m);
         }
       })
       .catch(() => {
@@ -105,13 +97,8 @@ export default function Me() {
     setMsg('');
     try {
       setCoords(await locate());
-    } catch {
-      setMsg(
-        t(
-          'Konum alınamadı. Konum iznini ve cihaz ayarlarını kontrol et.',
-          'Could not get your location. Check location permissions and device settings.',
-        ),
-      );
+    } catch (err) {
+      setMsg(gpsHelp(settings.lang, Number((err as {code?: number}).code)));
     } finally {
       setBusy('');
     }
@@ -201,59 +188,21 @@ export default function Me() {
               <Tag icon="lock-closed-outline" label={t('Yalnızca bu cihazda', 'Only on this device')} />
             </Card>
             <Card>
-              <Section title={t('Kayıp ilanlarım', 'My lost reports')} />
+              <Section title={t('İlanlarım', 'My reports')} />
               {localErr && <Message text={error} retry={load} label={t('Tekrar dene', 'Try again')} />}
-              {reports.map((r) => {
-                const m = matches.find((m) => m.lostId === r.id);
-                return (
-                  <Stack key={r.id} style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 12 }}>
-                    <Row wrap>
-                      <Status status={r.status} />
-                      <Txt size={13}>{clock(r.createdAt)}</Txt>
-                    </Row>
-                    <Txt bold>{r.analysis.title}</Txt>
-                    {r.hasReferencePhoto && <OwnerReference id={r.id} />}
-                    {r.lastSeenPlaceId && (
-                      <Txt size={14} color={c.inkMuted}>
-                        {[
-                          place(r.lastSeenPlaceId),
-                          r.lastSeenFloor == null ? null : floorLabel(r.lastSeenFloor, settings.lang),
-                          r.lastSeenRoom,
-                          r.lastSeenAt ? clock(r.lastSeenAt) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(', ')}
-                      </Txt>
-                    )}
-                    {m && (
-                      <Action
-                        small
-                        tone="light"
-                        label={m.probability + '% — ' + m.post.analysis.title}
-                        onPress={() => router.push({ pathname: '/item', params: { id: m.foundId } })}
-                      />
-                    )}
-                  </Stack>
-                );
-              })}
-              {!localErr && !reports.length && (
-                <Txt color={c.inkMuted}>{t('Açık kayıp ilanın yok.', 'No lost reports yet.')}</Txt>
-              )}
+              <Txt color={c.inkMuted}>{reports.length + ' ' + t('kayıp ilanı', 'lost reports')}</Txt>
               <Action
-                small
                 tone="light"
-                icon="image-outline"
-                label={t('Fotoğrafla kayıp bildir', 'Report a loss with a photo')}
-                onPress={() => {
-                  lostPhotoDraft.current = null;
-                  router.push({ pathname: '/post', params: { mode: 'lost' } });
-                }}
+                small
+                icon="documents-outline"
+                label={t('İlanlarımı görüntüle', 'View my reports')}
+                onPress={() => router.push('/reports')}
               />
               <Action
                 small
-                tone="light"
-                label={t('Kayıp eşyamı ara', 'Find my lost item')}
-                onPress={() => router.push('/ask')}
+                icon="add-circle-outline"
+                label={t('Kayıp bildir', 'Report a loss')}
+                onPress={() => router.push('/report-lost')}
               />
             </Card>
             <Card>
@@ -335,7 +284,7 @@ export default function Me() {
               </Row>
               {trackingProblem && (
                 <Txt size={13} color={c.lostInk}>
-                  {t('Konum izni gerekiyor.', 'Location permission is required.')}
+                  {gpsHelp(settings.lang, 1)}
                 </Txt>
               )}
               <Action

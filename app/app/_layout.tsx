@@ -21,6 +21,7 @@ const links: [string, string, string, IconName][] = [
   ['/ask', 'Refind’e sor', 'Ask Refind', 'sparkles-outline'],
   ['/campus-map', 'Kampüs haritası', 'Campus map', 'map-outline'],
   ['/board', 'Buluntu panosu', 'Found board', 'file-tray-full-outline'],
+  ['/reports', 'İlanlarım', 'My reports', 'documents-outline'],
   ['/me', 'Profilim', 'My profile', 'person-circle-outline'],
 ];
 export default function Layout() {
@@ -43,7 +44,12 @@ function Shell() {
   const { settings, saveSettings, t, user, notes, api, refresh } = useApp(),
     path = usePathname(),
     wide = useWindowDimensions().width >= 900;
-  const selected = path === '/post' || path.startsWith('/item') ? '/board' : path,
+  const selected =
+      path === '/report-lost'
+        ? '/reports'
+        : path === '/post' || path.startsWith('/item')
+          ? '/board'
+          : path,
     unread = notes.filter((n) => !n.read);
   const go = (p: string) => router.navigate(p as any);
   React.useEffect(() => {
@@ -96,56 +102,58 @@ function Shell() {
             : { gap: 5 }
         }
       >
-        {links.map(([p, tr, en, icon], i) => {
-          const active = p === selected;
-          const label = mobile
-            ? [
-                t('İzim', 'Trail'),
-                t('Asistan', 'Ask'),
-                t('Harita', 'Map'),
-                t('Pano', 'Board'),
-                t('Profil', 'Profile'),
-              ][i]
-            : t(tr, en);
-          return (
-            <Pressable
-              key={p}
-              accessibilityRole="button"
-              accessibilityLabel={label}
-              accessibilityState={{ selected: active }}
-              onPress={() => go(p)}
-              style={({ pressed }) =>
-                mobile
-                  ? {
-                      flex: 1,
-                      gap: 2,
-                      minHeight: 50,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      opacity: pressed ? 0.7 : 1,
-                    }
-                  : {
-                      flexDirection: 'row',
-                      minHeight: 46,
-                      paddingHorizontal: 12,
-                      borderRadius: 10,
-                      alignItems: 'center',
-                      gap: 12,
-                      backgroundColor: active ? c.accentSoft : pressed ? c.paperDeep : 'transparent',
-                    }
-              }
-            >
-              <Icon name={icon} size={mobile ? 20 : 19} color={active ? c.accent : c.inkMuted} />
-              <Txt
-                bold={active || !mobile}
-                size={mobile ? 11 : 15}
-                color={active ? c.accentInk : c.inkMuted}
+        {links
+          .filter(([p]) => !mobile || p !== '/me')
+          .map(([p, tr, en, icon], i) => {
+            const active = p === selected;
+            const label = mobile
+              ? [
+                  t('İzim', 'Trail'),
+                  t('Asistan', 'Ask'),
+                  t('Harita', 'Map'),
+                  t('Pano', 'Board'),
+                  t('İlanlarım', 'Reports'),
+                ][i]
+              : t(tr, en);
+            return (
+              <Pressable
+                key={p}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ selected: active }}
+                onPress={() => go(p)}
+                style={({ pressed }) =>
+                  mobile
+                    ? {
+                        flex: 1,
+                        gap: 2,
+                        minHeight: 50,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: pressed ? 0.7 : 1,
+                      }
+                    : {
+                        flexDirection: 'row',
+                        minHeight: 46,
+                        paddingHorizontal: 12,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        gap: 12,
+                        backgroundColor: active ? c.accentSoft : pressed ? c.paperDeep : 'transparent',
+                      }
+                }
               >
-                {label}
-              </Txt>
-            </Pressable>
-          );
-        })}
+                <Icon name={icon} size={mobile ? 20 : 19} color={active ? c.accent : c.inkMuted} />
+                <Txt
+                  bold={active || !mobile}
+                  size={mobile ? 11 : 15}
+                  color={active ? c.accentInk : c.inkMuted}
+                >
+                  {label}
+                </Txt>
+              </Pressable>
+            );
+          })}
       </View>
     );
   }
@@ -228,6 +236,16 @@ function Shell() {
                   </Txt>
                 </Row>
               </Pressable>
+              {!wide && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Profilim', 'My profile')}
+                  onPress={() => go('/me')}
+                  style={{ minHeight: 44, minWidth: 38, justifyContent: 'center', alignItems: 'center' }}
+                >
+                  <Avatar name={user.name} />
+                </Pressable>
+              )}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('Bildirimler', 'Notifications')}

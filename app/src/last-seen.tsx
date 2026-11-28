@@ -8,10 +8,14 @@ export function LastSeenForm({
   onPost,
   busy,
   unknown,
+  disabled = false,
+  addLocation = false,
 }: {
   onPost: (e?: LastSeen) => void;
   busy: boolean;
   unknown: boolean;
+  disabled?: boolean;
+  addLocation?: boolean;
 }) {
   const { t, settings, places } = useApp(),
     [edit, setEdit] = useState(unknown),
@@ -56,7 +60,12 @@ export function LastSeenForm({
         label={
           edit
             ? t('Son görülme bilgilerini kapat', 'Hide last-seen details')
-            : t('Son görülen yeri düzenle', 'Edit last-seen location')
+            : addLocation
+              ? t(
+                  'Son görülen yer ve zamanı ekle (isteğe bağlı)',
+                  'Add last-seen place and time (optional)',
+                )
+              : t('Son görülen yeri düzenle', 'Edit last-seen location')
         }
         onPress={() => setEdit(!edit)}
       />
@@ -124,6 +133,7 @@ export function LastSeenForm({
         label={t('Kayıp ilanı yayınla', 'Post lost report')}
         icon="megaphone-outline"
         onPress={publish}
+        disabled={disabled}
         busy={busy}
       />
     </Card>
