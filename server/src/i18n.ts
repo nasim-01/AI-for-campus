@@ -1,7 +1,18 @@
 import type { Category } from './types'
 export type Lang = 'tr' | 'en'
+export type Bilingual = { tr: string; en: string }
+export const bi = (tr: string, en: string): Bilingual => ({ tr, en })
 export const categoryNames: Record<Category, [string, string]> = {
-  electronics:['elektronik eşya','electronics'], id_card:['kimlik kartı','ID cards'], keys:['anahtar','keys'], bottle:['matara','bottles'], bag:['çanta','bags'], clothing:['giysi','clothing'], wallet:['cüzdan','wallets'], book:['kitap','books'], stationery:['kırtasiye ürünü','stationery items'], other:['diğer eşya','other items']
+  electronics: ['elektronik eşya', 'electronics'],
+  id_card: ['kimlik kartı', 'ID cards'],
+  keys: ['anahtar', 'keys'],
+  bottle: ['matara', 'bottles'],
+  bag: ['çanta', 'bags'],
+  clothing: ['giysi', 'clothing'],
+  wallet: ['cüzdan', 'wallets'],
+  book: ['kitap', 'books'],
+  stationery: ['kırtasiye ürünü', 'stationery items'],
+  other: ['diğer eşya', 'other items'],
 }
 const pairs = `
 Main Gate|Ana Giriş
@@ -201,19 +212,43 @@ Umbrella|Şemsiye
 Glasses case|Gözlük kutusu
 Sunglasses|Güneş gözlüğü
 Prayer beads (tespih)|Tespih
-`.trim().split('\n').map(line=>line.split('|') as [string,string])
+`
+  .trim()
+  .split('\n')
+  .map((line) => line.split('|') as [string, string])
 const tr = new Map(pairs)
-const en = new Map(pairs.map(([a,b])=>[b,a]))
-export function translate(value:string,lang:Lang){return (lang==='tr'?tr:en).get(value)??value}
-export function trText(lang:Lang,turkish:string,english:string){return lang==='tr'?turkish:english}
-export function localized<T>(value:T,lang:Lang):T {
-  if(typeof value==='string')return translate(value,lang) as T
-  if(Array.isArray(value))return value.map(v=>localized(v,lang)) as T
-  if(value && typeof value==='object'){
-    const output:Record<string,unknown>={}
-    for(const [k,v] of Object.entries(value)){
+const en = new Map(pairs.map(([a, b]) => [b, a]))
+export function translate(value: string, lang: Lang) {
+  return (lang === 'tr' ? tr : en).get(value) ?? value
+}
+export function trText(lang: Lang, turkish: string, english: string) {
+  return lang === 'tr' ? turkish : english
+}
+export function localized<T>(value: T, lang: Lang): T {
+  if (typeof value === 'string') return translate(value, lang) as T
+  if (Array.isArray(value)) return value.map((v) => localized(v, lang)) as T
+  if (value && typeof value === 'object') {
+    const output: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
       // Wire enums, opaque IDs, and scoring keywords must survive a locale change.
-      output[k]=['category','status','condition','estimatedValue','urgency','role','source','kind','custody','keywords','id','provider','decision','verdict'].includes(k)?v:localized(v,lang)
+      output[k] = [
+        'category',
+        'status',
+        'condition',
+        'estimatedValue',
+        'urgency',
+        'role',
+        'source',
+        'kind',
+        'custody',
+        'keywords',
+        'id',
+        'provider',
+        'decision',
+        'verdict',
+      ].includes(k)
+        ? v
+        : localized(v, lang)
     }
     return output as T
   }
