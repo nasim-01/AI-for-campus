@@ -9,7 +9,10 @@ import catalog from './campus.json';
 export type Settings = { base: string; user: string; lang: Language; tracking: boolean };
 function launchRole() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
-  const choice = new URLSearchParams(window.location.search).get('role');
+  const params = new URLSearchParams(window.location.search);
+  const profile = params.get('profile');
+  if (profile && catalog.users.some(u => u.id === profile)) window.sessionStorage.setItem('refind/role', profile);
+  const choice = params.get('role');
   if (choice === 'finder' || choice === 'owner')
     window.sessionStorage.setItem('refind/role', choice === 'finder' ? 'u_can' : 'u_elif');
   return window.sessionStorage.getItem('refind/role');

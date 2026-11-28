@@ -24,11 +24,22 @@ const subscription = z.object({
   keys: z.object({ auth: z.string().regex(/^[\w-]{22}$/), p256dh: z.string().regex(/^[\w-]{87}$/) }),
 })
 const devices = new Map<string, { user: string, en: boolean, sub: webpush.PushSubscription }>()
+const deviceFile = path.join(folder, 'web-push-devices.json')
+if (fs.existsSync(deviceFile)) {
+  const saved = JSON.parse(fs.readFileSync(deviceFile, 'utf8')) as {user: string, en: boolean, sub: webpush.PushSubscription}[]
+  for (const device of saved) if (subscription.safeParse(device.sub).success) devices.set(device.sub.endpoint, device)
+}
+function saveDevices() {
+  fs.mkdirSync(folder, {recursive:true})
+  fs.writeFileSync(deviceFile + '.tmp', JSON.stringify([...devices.values()]), {mode: 0o600})
+  fs.renameSync(deviceFile + '.tmp', deviceFile)
+}
 export function pushRoutes(api: Router, caller: (req: Request) => { id: string }) {
   api.get('/push/key', (_req, res) => { res.json({ publicKey: keys().publicKey }) })
   api.post('/push/subscribe', (req, res) => {
     const sub = subscription.parse(req.body)
     devices.set(sub.endpoint, { user: caller(req).id, en: req.acceptsLanguages('tr', 'en') === 'en', sub })
+    saveDevices()
     res.json({ ok: true })
   })
 }
@@ -38,9 +49,9 @@ export function sendMatchPush(user: string, id: string) {
     const title = device.en ? 'Refind · New possible match' : 'Refind · Yeni olası eşleşme'
     const body = device.en ? 'Open your notifications to review the item.' : 'Eşyayı incelemek için bildirimlerini aç.'
     try {
-      void webpush.sendNotification(device.sub, JSON.stringify({ title, body, id }), {
+      void webpush.sendNotification(device.sub, JSON.stringify({ title, body, id, user }), {
         TTL: 3600, timeout: 10000, vapidDetails: { subject: 'mailto:refind@example.org', ...keys() },
-      }).catch((err) => { if (err.statusCode === 404 || err.statusCode === 410) devices.delete(endpoint) })
+      }).catch((err) => { if (err.statusCode === 404 || err.statusCode === 410) { devices.delete(endpoint); saveDevices() } })
     } catch { /* The in-app inbox remains available on delivery failure. */ }
   }
 }
