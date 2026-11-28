@@ -10,7 +10,14 @@
     "web": "expo start --web",
     "export:web": "expo export --platform web",
     "build": "expo export --platform web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sync:campus": "node scripts/sync-campus.mjs",
+    "prestart": "node scripts/sync-campus.mjs",
+    "preandroid": "node scripts/sync-campus.mjs",
+    "preios": "node scripts/sync-campus.mjs",
+    "preweb": "node scripts/sync-campus.mjs",
+    "preexport:web": "node scripts/sync-campus.mjs",
+    "prebuild": "node scripts/sync-campus.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/atkinson-hyperlegible": "^0.4.1",

@@ -14,7 +14,9 @@ export type Role = 'student' | 'staff' | 'admin';
 export interface Place {
   id: string;
   name: string;
-  short: string; // name = official Turkish name, short = English label
+  short: string; // API label in the requested language
+  shortTr?: string;
+  locationScope?: string;
   lat: number;
   lng: number;
   floors: number; // 1 = single storey
@@ -101,6 +103,7 @@ export interface FoundPost {
 
 export type LostStatus = 'open' | 'matched' | 'returned' | 'closed';
 export interface LostReport {
+  hasReferencePhoto?: boolean;
   id: string;
   ownerId: string;
   itemId: string | null;

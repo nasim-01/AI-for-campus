@@ -3,18 +3,21 @@ import { Platform, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useApp } from './context';
 import { c } from './ui';
+import type { TrailVisit } from './types';
 export function MapFrame({
   layers,
   focus = '',
   height = 380,
   compact = false,
   onPlace,
+  visits,
 }: {
   layers: string;
   focus?: string;
   height?: number;
   compact?: boolean;
   onPlace?: (id: string) => void;
+  visits?: TrailVisit[];
 }) {
   const { settings, day, t } = useApp();
   const frame = React.useRef<HTMLIFrameElement | null>(null);
@@ -27,7 +30,10 @@ export function MapFrame({
   const hash = new URLSearchParams();
   if (focus) hash.set('focus', focus);
   if (layers.split(',').includes('trail'))
-    hash.set('trail', JSON.stringify(day.trail.map(({ placeId, start }) => ({ placeId, start }))));
+    hash.set(
+      'trail',
+      JSON.stringify((visits ?? day.trail).map(({ placeId, start }) => ({ placeId, start }))),
+    );
   url.hash = hash.toString();
   function read(msg: any) {
     try {

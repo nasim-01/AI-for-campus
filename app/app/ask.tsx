@@ -21,12 +21,26 @@ import {
 import { type AssistResponse, type Match, type FoundPost, type LostReport } from '../src/types';
 import { Breakdown, ItemIcon } from '../src/item-views';
 import { MapFrame } from '../src/map-frame';
-import { clock, floorLabel } from '../src/data';
+import { clock, floorLabel, trailDay } from '../src/data';
 import { Mark } from '../src/mark';
 import { LastSeenForm, type LastSeen } from '../src/last-seen';
 type Turn = { id: number; text: string; response?: AssistResponse; failed?: boolean; posted?: string };
 export default function Ask() {
-  const { api, t, day, place, user, settings, error, refresh } = useApp();
+  const { api, t, day, place, user, settings, error, refresh, lostPhotoDraft } = useApp();
+  function attachPhoto(description: string, response?: AssistResponse) {
+    const signal = day.signals
+      .filter((s) => s.itemId === response?.itemId)
+      .sort((a, b) => b.at.localeCompare(a.at))[0];
+    lostPhotoDraft.current = {
+      userId: user.id,
+      description,
+      itemId: response?.itemId,
+      placeId: signal?.placeId,
+      at: signal?.at,
+      likely: response?.retrace.map((g) => g.placeId),
+    };
+    router.push({ pathname: '/post', params: { mode: 'lost' } });
+  }
   const params = useLocalSearchParams<{ q?: string }>(),
     [input, setInput] = useState(''),
     [turns, setTurns] = useState<Turn[]>([]),
@@ -127,10 +141,15 @@ export default function Ask() {
     <Screen scrollRef={scroll}>
       <Head
         title={t('Refind’e sor', 'Ask Refind')}
-        sub={t(
-          'Önce buluntu panosuna, sonra kampüsteki izlerine bakar.',
-          'Check the found board, then retrace your campus day.',
-        )}
+        sub={
+          t(
+            'Önce buluntu panosuna, sonra kampüsteki izlerine bakar.',
+            'Check the found board, then retrace your campus day.',
+          ) +
+          (day.trail.length
+            ? ' ' + t('Rota günü: ', 'Trail date: ') + trailDay(day, settings.lang).date
+            : '')
+        }
         action={
           turns.length ? (
             <Action
@@ -154,8 +173,8 @@ export default function Ask() {
           <Txt>
             {day.trail.length
               ? t(
-                  'Ne kaybettin? Panoyu kontrol edip bugün uğradığın yerlere bakabilirim.',
-                  'What went missing? I can check the board and the places you visited today.',
+                  'Ne kaybettin? Panoyu kontrol edip kaydedilen günde uğradığın yerlere bakabilirim.',
+                  'What went missing? I can check the board and the places you visited that day.',
                 )
               : t(
                   'Ne kaybettin? Panoyu tarayabilirim. Rotanı da incelemem için Günlük izim ekranından örnek günü yükle.',
@@ -269,11 +288,20 @@ export default function Ask() {
                     }
                   />
                 ) : (
-                  <LastSeenForm
-                    unknown={!turn.response.itemId}
-                    busy={posting === turn.id}
-                    onPost={(override) => post(turn, override)}
-                  />
+                  <Stack>
+                    <Action
+                      small
+                      tone="light"
+                      icon="image-outline"
+                      label={t('İlana fotoğraf ekle', 'Add a photo to this report')}
+                      onPress={() => attachPhoto(turn.text, turn.response)}
+                    />
+                    <LastSeenForm
+                      unknown={!turn.response.itemId}
+                      busy={posting === turn.id}
+                      onPost={(override) => post(turn, override)}
+                    />
+                  </Stack>
                 ))}
             </Stack>
           )}
@@ -293,6 +321,12 @@ export default function Ask() {
       )}
       {fail && <Message text={fail} />}
       <Card>
+        <Action
+          tone="light"
+          icon="image-outline"
+          label={t('Fotoğrafla kayıp bildir', 'Report a loss with a photo')}
+          onPress={() => attachPhoto(input)}
+        />
         <Row wrap>
           {[
             [t('Öğrenci kartımı kaybettim', 'Lost my student ID'), 'card-outline'],

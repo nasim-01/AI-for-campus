@@ -2,7 +2,13 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import type { OwnedItem, TrailVisit, ItemSignal } from './types';
 export type Language = 'tr' | 'en';
-export type Personal = { items: OwnedItem[]; trail: TrailVisit[]; signals: ItemSignal[] };
+export type Personal = {
+  demoDate?: string;
+  demoTimeZone?: string;
+  items: OwnedItem[];
+  trail: TrailVisit[];
+  signals: ItemSignal[];
+};
 export const emptyDay: Personal = { items: [], trail: [], signals: [] };
 export function defaultServer() {
   const configured = process.env.EXPO_PUBLIC_API_URL;
@@ -50,21 +56,28 @@ export function clock(value: string, lang: Language = 'tr') {
         timeZone: 'Europe/Istanbul',
       }).format(date);
 }
-export const placesTR: Record<string, string> = {
-  'main-gate': 'Ana giriş',
-  security: 'Güvenlik ve kayıp eşya',
-  library: 'Kütüphane danışması',
-  'library-study': 'Kütüphane çalışma salonu',
-  eng: 'Mühendislik Fakültesi',
-  'eng-civil': 'İnşaat ve Jeoloji',
-  yemekhane: 'Yemekhane',
-  rektorluk: 'Rektörlük',
-  sports: 'Spor salonu',
-  congress: 'Kongre merkezi',
-  iibf: 'İktisadi ve İdari Bilimler',
-  teknoloji: 'Teknoloji Fakültesi',
-  tip: 'Tıp Fakültesi',
-};
+function campusDate(value: Date) {
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone: 'Europe/Istanbul',
+  }).format(value);
+}
+export function trailDay(personal: Personal, lang: Language) {
+  const today = new Date();
+  const timestamp = personal.demoDate
+    ? new Date(personal.demoDate + 'T12:00:00+03:00')
+    : new Date(personal.trail[0]?.start || today.getTime());
+  const day = Number.isFinite(timestamp.getTime()) ? timestamp : today;
+  const date = new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'Europe/Istanbul',
+  }).format(day);
+  return { date, isToday: campusDate(day) === campusDate(today) };
+}
 const localized: Record<string, string> = {
   'Got off the bus': 'Otobüsten iniş',
   'Data Structures lecture': 'Veri Yapıları dersi',

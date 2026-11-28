@@ -73,7 +73,10 @@ export default function CampusMap() {
         </Card>
       )}
       <Txt size={13} color={c.inkMuted}>
-        {t('Bina konumları yaklaşık olarak gösterilir.', 'Building locations are approximate.')}
+        {t(
+          'Noktalar PAÜ tesis ve binalarını gösterir. Aynı binadaki danışma ve salonlar konumu paylaşır.',
+          'Pins mark PAÜ buildings and venues. Desks and rooms in the same building share its location.',
+        )}
       </Txt>
     </Screen>
   );

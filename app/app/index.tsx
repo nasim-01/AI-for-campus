@@ -17,9 +17,17 @@ import {
   TwoCol,
   Txt,
 } from '../src/ui';
-import { Atlas } from '../src/atlas';
+import { MapFrame } from '../src/map-frame';
 import { Contours, Mark } from '../src/mark';
-import { clock, floorLabel, kindIcons, translateSeed, catIcons, type Personal } from '../src/data';
+import {
+  clock,
+  trailDay,
+  floorLabel,
+  kindIcons,
+  translateSeed,
+  catIcons,
+  type Personal,
+} from '../src/data';
 export default function Trail() {
   const { t, day: storedDay, loadDay, user, settings, place, error, ready } = useApp(),
     [failure, setFailure] = useState(false),
@@ -79,22 +87,16 @@ export default function Trail() {
     }
   }
   const list = day.trail;
-  const ids = list.map((v) => v.placeId);
   const latest = day.signals.slice().sort((a, b) => b.at.localeCompare(a.at));
   const perItem = latest.filter((s, i) => latest.findIndex((v) => v.itemId === s.itemId) === i);
-  const date = new Intl.DateTimeFormat(settings.lang === 'tr' ? 'tr-TR' : 'en-GB', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'Europe/Istanbul',
-  }).format(new Date());
+  const { date, isToday } = trailDay(storedDay, settings.lang);
   const goAsk = (q?: string) => router.push({ pathname: '/ask', params: q ? { q } : {} });
   const goMap = (focus?: string) =>
-    router.push({ pathname: '/campus-map', params: { layers: 'trail', focus: focus || ids.join(',') } });
+    router.push({ pathname: '/campus-map', params: { layers: 'trail', focus: focus || '' } });
   return (
     <Screen>
       <Head
-        title={t('Bugünkü izim', 'Today’s trail')}
+        title={isToday ? t('Bugünkü izim', 'Today’s trail') : t('Günlük izim', 'My trail')}
         sub={date}
         action={
           <Tag
@@ -107,27 +109,13 @@ export default function Trail() {
       <TwoCol
         left={
           <Card style={{ padding: 0, overflow: 'hidden', gap: 0, flex: 1 }}>
-            <View style={{ height: compact ? 166 : 183, backgroundColor: c.paperDeep }}>
-              <Atlas ids={ids} />
-              <View
-                style={{
-                  position: 'absolute',
-                  top: 12,
-                  left: 13,
-                  backgroundColor: 'rgba(255,255,255,0.94)',
-                  paddingHorizontal: 9,
-                  paddingVertical: 4,
-                  borderRadius: 6,
-                }}
-              >
-                <Row gap={5}>
-                  <Icon name="map-outline" size={13} />
-                  <Txt bold size={11}>
-                    {t('Kampüs krokisi', 'Campus sketch')}
-                  </Txt>
-                </Row>
-              </View>
-            </View>
+            <MapFrame
+              layers="trail"
+              visits={list}
+              compact
+              height={compact ? 220 : 240}
+              onPlace={goMap}
+            />
             <Row style={{ paddingHorizontal: 17, paddingVertical: 12, justifyContent: 'space-between' }}>
               <Stack gap={1}>
                 <Txt display size={22}>
