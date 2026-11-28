@@ -1,0 +1,192 @@
+{
+  "places": [
+    {
+      "id": "main-gate",
+      "name": "Kınıklı Yerleşkesi Ana Giriş ve Otobüs Durağı",
+      "short": "Main Gate",
+      "lat": 37.7368,
+      "lng": 29.0996,
+      "floors": 1,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "security",
+      "name": "Güvenlik Amirliği · Kayıp Eşya",
+      "short": "Security · Lost & Found",
+      "lat": 37.7374,
+      "lng": 29.1003,
+      "floors": 1,
+      "groundAltitudeM": null,
+      "isDropoff": true,
+      "isOfficialDesk": true
+    },
+    {
+      "id": "library",
+      "name": "Prof. Dr. Fuat Sezgin Kütüphanesi · Danışma",
+      "short": "Library desk",
+      "lat": 37.7402,
+      "lng": 29.1022,
+      "floors": 3,
+      "groundAltitudeM": null,
+      "isDropoff": true,
+      "isOfficialDesk": true
+    },
+    {
+      "id": "library-study",
+      "name": "Prof. Dr. Fuat Sezgin Kütüphanesi · Çalışma Salonları",
+      "short": "Library study hall",
+      "lat": 37.7403,
+      "lng": 29.1024,
+      "floors": 3,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "eng",
+      "name": "Mühendislik Fakültesi",
+      "short": "Engineering",
+      "lat": 37.7412,
+      "lng": 29.1048,
+      "floors": 4,
+      "groundAltitudeM": null,
+      "isDropoff": true,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "eng-civil",
+      "name": "İnşaat ve Jeoloji Mühendisliği Binası",
+      "short": "Civil & Geo Eng",
+      "lat": 37.7419,
+      "lng": 29.106,
+      "floors": 3,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "yemekhane",
+      "name": "Merkezi Yemekhane",
+      "short": "Dining hall",
+      "lat": 37.7392,
+      "lng": 29.103,
+      "floors": 2,
+      "groundAltitudeM": null,
+      "isDropoff": true,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "rektorluk",
+      "name": "Rektörlük · Öğrenci İşleri Daire Başkanlığı",
+      "short": "Rectorate",
+      "lat": 37.7388,
+      "lng": 29.1008,
+      "floors": 4,
+      "groundAltitudeM": null,
+      "isDropoff": true,
+      "isOfficialDesk": true
+    },
+    {
+      "id": "sports",
+      "name": "Kapalı Spor Salonu",
+      "short": "Sports hall",
+      "lat": 37.738,
+      "lng": 29.1062,
+      "floors": 1,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "congress",
+      "name": "Kongre ve Kültür Merkezi",
+      "short": "Congress Center",
+      "lat": 37.7396,
+      "lng": 29.099,
+      "floors": 2,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "iibf",
+      "name": "İktisadi ve İdari Bilimler Fakültesi",
+      "short": "Economics (İİBF)",
+      "lat": 37.7425,
+      "lng": 29.1012,
+      "floors": 4,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "teknoloji",
+      "name": "Teknoloji Fakültesi",
+      "short": "Technology Faculty",
+      "lat": 37.743,
+      "lng": 29.104,
+      "floors": 4,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    },
+    {
+      "id": "tip",
+      "name": "Tıp Fakültesi",
+      "short": "Medical Faculty",
+      "lat": 37.736,
+      "lng": 29.1045,
+      "floors": 5,
+      "groundAltitudeM": null,
+      "isDropoff": false,
+      "isOfficialDesk": false
+    }
+  ],
+  "users": [
+    {
+      "id": "u_elif",
+      "name": "Elif",
+      "role": "student",
+      "karma": 2
+    },
+    {
+      "id": "u_can",
+      "name": "Can",
+      "role": "student",
+      "karma": 6
+    },
+    {
+      "id": "u_ayse",
+      "name": "Ayşe",
+      "role": "staff",
+      "karma": 0,
+      "deskPlaceId": "security"
+    },
+    {
+      "id": "u_murat",
+      "name": "Murat",
+      "role": "admin",
+      "karma": 0
+    },
+    {
+      "id": "u_deniz",
+      "name": "Deniz",
+      "role": "student",
+      "karma": 11
+    },
+    {
+      "id": "u_emre",
+      "name": "Emre",
+      "role": "student",
+      "karma": 4
+    },
+    {
+      "id": "u_zeynep",
+      "name": "Zeynep",
+      "role": "student",
+      "karma": 7
+    }
+  ]
+}

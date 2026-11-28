@@ -1,0 +1,662 @@
+import React, { useEffect, useState } from 'react';
+import { Image, Platform, Switch } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useApp } from '../src/context';
+import {
+  Action,
+  Card,
+  Chip,
+  c,
+  Field,
+  Head,
+  Message,
+  Row,
+  Screen,
+  Section,
+  Stack,
+  Tag,
+  TwoCol,
+  Txt,
+} from '../src/ui';
+import BrowserCapture from '../src/browser-capture';
+import { pickPhoto, type Photo } from '../src/native-capture';
+import { PlacePicker } from '../src/place-picker';
+import { AnalysisPanel, Forecast, MetadataPanel } from '../src/item-views';
+import type { CaptureMetadata, FoundPost, ItemAnalysis, Prediction, Match } from '../src/types';
+import { cats, floorLabel } from '../src/data';
+type Meta = CaptureMetadata & { room?: string | null };
+type Result = {
+  analysis: ItemAnalysis;
+  metadata: Meta;
+  prediction: Prediction;
+  provider: string;
+  ms: number;
+};
+function emptyMetadata(): Meta {
+  return {
+    lat: null,
+    lng: null,
+    accuracyM: null,
+    altitudeM: null,
+    altitudeAccuracyM: null,
+    headingDeg: null,
+    capturedAt: new Date().toISOString(),
+    source: 'manual',
+    nearestPlaceId: null,
+    distanceToPlaceM: null,
+    floorEstimate: null,
+    room: null,
+  };
+}
+export default function Post() {
+  const params = useLocalSearchParams<{ mode?: string }>(),
+    owned = params.mode === 'owned';
+  const { t, api, user, day, saveDay, settings, places, place, error, refresh } = useApp();
+  const [photo, setPhoto] = useState<Photo | null>(null),
+    [hint, setHint] = useState(''),
+    [meta, setMeta] = useState<Meta>(emptyMetadata),
+    [found, setFound] = useState(''),
+    [held, setHeld] = useState('security'),
+    [note, setNote] = useState(''),
+    [floor, setFloor] = useState(''),
+    [room, setRoom] = useState(''),
+    [gps, setGps] = useState(true),
+    [result, setResult] = useState<Result | null>(null),
+    [a, setA] = useState<ItemAnalysis | null>(null),
+    [busy, setBusy] = useState(''),
+    [fail, setFail] = useState(''),
+    [manual, setManual] = useState(false),
+    [extra, setExtra] = useState(false),
+    [secret, setSecret] = useState(''),
+    [published, setPublished] = useState<FoundPost | null>(null),
+    [owners, setOwners] = useState(0),
+    [done, setDone] = useState(false);
+  useEffect(() => {
+    setPhoto(null);
+    setHint('');
+    setA(null);
+    setResult(null);
+    setFound('');
+    setHeld('security');
+    setPublished(null);
+    setFail('');
+    setFloor('');
+    setRoom('');
+    setSecret('');
+    setNote('');
+    setMeta(emptyMetadata());
+    setManual(false);
+  }, [user.id, owned]);
+  useEffect(() => {
+    if (!published) return;
+    let live = true;
+    let interval: ReturnType<typeof setInterval>;
+    setDone(false);
+    setOwners(0);
+    async function poll() {
+      try {
+        const res = await api<Match[]>('/matches?foundId=' + published!.id);
+        const notified = res.filter((m) => m.status === 'notified' || m.status === 'confirmed');
+        if (live && notified.length) {
+          setOwners(notified.length);
+          setDone(true);
+          clearInterval(interval);
+        }
+      } catch {}
+    }
+    void poll();
+    interval = setInterval(poll, 1500);
+    const timeout = setTimeout(() => {
+      clearInterval(interval);
+      if (live) setDone(true);
+    }, 11000);
+    return () => {
+      live = false;
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
+  }, [published, api]);
+  function receive(p: Photo) {
+    setPhoto(p);
+    setMeta({ ...emptyMetadata(), ...p.metadata });
+    setA(null);
+    setResult(null);
+    setManual(false);
+    setFail('');
+  }
+  async function choose(camera: boolean) {
+    if (busy) return;
+    setBusy('capture');
+    setFail('');
+    try {
+      const p = await pickPhoto(camera, gps);
+      if (p) receive(p);
+    } catch {
+      setFail(
+        t(
+          'Fotoğraf açılamadı. İzinleri kontrol et veya galeriden bir fotoğraf seç.',
+          'Could not open the photo. Check permissions or choose an image from your library.',
+        ),
+      );
+    } finally {
+      setBusy('');
+    }
+  }
+  function captureMeta(): Meta {
+    const changed = !!found && found !== meta.nearestPlaceId;
+    return {
+      ...meta,
+      source: changed ? 'manual' : meta.source,
+      nearestPlaceId: found || meta.nearestPlaceId,
+      floorEstimate: floor.trim() !== '' ? Number(floor) : meta.floorEstimate,
+      room: room.trim() || null,
+    };
+  }
+  function merge(res: Result) {
+    setResult(res);
+    setA(res.analysis);
+    setMeta({ ...meta, ...res.metadata });
+    if (!found && res.metadata.nearestPlaceId) setFound(res.metadata.nearestPlaceId);
+    if (floor === '' && res.metadata.floorEstimate != null) setFloor(String(res.metadata.floorEstimate));
+    if (res.analysis.suggestedDropoffPlaceId) setHeld(res.analysis.suggestedDropoffPlaceId);
+  }
+  async function analyze(useText = false) {
+    if (busy) return;
+    setBusy('analyze');
+    setFail('');
+    try {
+      const usePhoto = photo && !useText;
+      const b = usePhoto
+        ? { imageBase64: photo.imageBase64, mediaType: photo.mediaType, hint: hint.trim() || undefined }
+        : { text: hint.trim() };
+      const res = await api<Result>('/ai/analyze', { ...b, metadata: captureMeta() });
+      merge(res);
+    } catch (e) {
+      if (photo && !useText && String(e).includes('503')) {
+        setManual(true);
+        setFail(
+          t(
+            'Görsel analizi şu anda kullanılamıyor. Görünür özellikleri yazıp açıklamayı analiz edebilirsin.',
+            'Image analysis is unavailable. Describe visible features and analyze the description.',
+          ),
+        );
+      } else setFail(error);
+    } finally {
+      setBusy('');
+    }
+  }
+  function edit<K extends keyof ItemAnalysis>(key: K, value: ItemAnalysis[K]) {
+    setA((old) => (old ? { ...old, [key]: value } : old));
+  }
+  async function submit() {
+    if (!a || !a.title.trim() || busy) return;
+    setBusy('post');
+    setFail('');
+    try {
+      const analysis = {
+        ...a,
+        ...(secret.trim()
+          ? {
+              secretDetail: secret.trim(),
+              secretQuestion: t(
+                'Eşyanın sahibinin bileceği özel bir ayrıntı nedir?',
+                'What private detail identifies this item?',
+              ),
+            }
+          : {}),
+      };
+      if (owned) {
+        await saveDay({
+          ...day,
+          items: [...day.items, { ...analysis, id: 'it_' + Date.now(), photoUrl: null }],
+        });
+        router.replace('/me');
+      } else {
+        const data = await api<{ post: FoundPost }>('/found', {
+          analysis,
+          metadata: captureMeta(),
+          foundPlaceId: found,
+          heldAtPlaceId: held,
+          heldNote: note.trim(),
+          foundAt: meta.capturedAt,
+        });
+        setPublished(data.post);
+        refresh();
+      }
+    } catch {
+      setFail(error);
+    } finally {
+      setBusy('');
+    }
+  }
+  if (published)
+    return (
+      <Screen>
+        <Head title={t('Buluntu yayınlandı', 'Found item posted')} />
+        <Card>
+          <Tag
+            tone="green"
+            icon="checkmark-circle-outline"
+            label={t('Panoda yayında', 'Live on the board')}
+          />
+          <Txt display size={30}>
+            {published.analysis.title}
+          </Txt>
+          <Txt>
+            {place(published.foundPlaceId)} → {place(published.heldAtPlaceId)}
+          </Txt>
+          <Message
+            text={
+              owners
+                ? owners + ' ' + t('olası sahibine bildirim gönderildi.', 'possible owner(s) notified.')
+                : done
+                  ? t(
+                      'Eşleşme çıktığında sahibi bilgilendirilecek.',
+                      'The owner will be notified when a match appears.',
+                    )
+                  : t(
+                      'Kayıp ilanları arka planda taranıyor…',
+                      'Checking lost reports in the background…',
+                    )
+            }
+          />
+          <Action
+            label={t('İlanı aç', 'Open post')}
+            onPress={() => router.replace({ pathname: '/item', params: { id: published.id } })}
+          />
+          <Action
+            tone="light"
+            label={t('Panoya dön', 'Back to board')}
+            onPress={() => router.replace('/board')}
+          />
+        </Card>
+      </Screen>
+    );
+  const isPhoto = !!photo && !manual;
+  return (
+    <Screen>
+      <Head
+        title={owned ? t('Eşyamı kaydet', 'Add my item') : t('Bir eşya buldum', 'I found something')}
+        sub={
+          owned
+            ? t(
+                'Özel eşya listene fotoğraf veya açıklama ekle.',
+                'Add a photo or description to your private item list.',
+              )
+            : t(
+                'Eşyayı tanımla ve nereden teslim alınacağını belirt.',
+                'Identify the item and choose where it can be collected.',
+              )
+        }
+      />
+      <TwoCol
+        left={
+          <Stack>
+            <Card>
+              <Section
+                title={t('Fotoğraf veya açıklama', 'Photo or description')}
+                icon="camera-outline"
+              />
+              {photo && (
+                <Image
+                  accessibilityLabel={t('Çekilen fotoğraf', 'Captured photo')}
+                  source={{ uri: photo.preview }}
+                  resizeMode="contain"
+                  style={{ height: 210, width: '100%', backgroundColor: c.paperDeep, borderRadius: 12 }}
+                />
+              )}
+              {Platform.OS === 'web' ? (
+                <BrowserCapture lang={settings.lang} onCapture={receive} />
+              ) : (
+                <Stack>
+                  <Row wrap>
+                    <Action
+                      icon="camera-outline"
+                      label={t('Fotoğraf çek', 'Take photo')}
+                      onPress={() => choose(true)}
+                      disabled={!!busy}
+                    />
+                    <Action
+                      tone="light"
+                      icon="images-outline"
+                      label={t('Galeriden seç', 'Choose photo')}
+                      onPress={() => choose(false)}
+                      disabled={!!busy}
+                    />
+                  </Row>
+                  <Row>
+                    <Switch
+                      accessibilityLabel={t('Çekim konumu', 'Capture location')}
+                      value={gps}
+                      onValueChange={setGps}
+                    />
+                    <Txt size={14}>{t('Çekim konumunu ekle', 'Include capture location')}</Txt>
+                  </Row>
+                </Stack>
+              )}
+              <Field
+                label={t('Eşya açıklaması', 'Item description')}
+                multiline
+                placeholder={t(
+                  'Örneğin beyaz bir AirPods Pro kutusu, menteşesinde küçük çizik',
+                  'For example, a white AirPods Pro case with a scratch near the hinge',
+                )}
+                value={hint}
+                onChangeText={setHint}
+              />
+              <Action
+                icon="scan-outline"
+                label={
+                  busy === 'analyze'
+                    ? t('Analiz ediliyor…', 'Analyzing…')
+                    : isPhoto
+                      ? t('Fotoğrafı analiz et', 'Analyze photo')
+                      : t('Açıklamayı analiz et', 'Analyze description')
+                }
+                disabled={!!busy || (!isPhoto && !hint.trim())}
+                busy={busy === 'analyze'}
+                onPress={() => analyze(!isPhoto)}
+              />
+              {photo && hint.trim() && !manual && (
+                <Action
+                  small
+                  tone="flat"
+                  label={t('Yalnız açıklamayı analiz et', 'Analyze description only')}
+                  onPress={() => analyze(true)}
+                  disabled={!!busy}
+                />
+              )}
+              {photo && (
+                <Txt size={12} color={c.inkMuted}>
+                  {t(
+                    'Özgün fotoğraf doğrulama ayrıntıları içerebilir. Panoda yalnızca güvenli açıklama gösterilir.',
+                    'The original photo may contain private verification details. The board displays the public description.',
+                  )}
+                </Txt>
+              )}
+            </Card>
+            {a && (
+              <Card>
+                <Section title={t('Analizi düzenle', 'Edit analysis')} icon="create-outline" />
+                <Tag
+                  tone={result?.provider === 'fallback' ? 'neutral' : 'pink'}
+                  label={
+                    result?.provider === 'fallback'
+                      ? t('Anahtar kelime analizi', 'Keyword analysis')
+                      : result?.provider || 'AI'
+                  }
+                />
+                <Field
+                  label={t('Başlık', 'Title')}
+                  value={a.title}
+                  onChangeText={(v) => edit('title', v)}
+                />
+                <Txt bold size={14}>
+                  {t('Kategori', 'Category')}
+                </Txt>
+                <Row wrap>
+                  {Object.entries(cats).map(([key, labels]) => (
+                    <Chip
+                      key={key}
+                      active={a.category === key}
+                      label={t(...labels)}
+                      onPress={() => edit('category', key as ItemAnalysis['category'])}
+                    />
+                  ))}
+                </Row>
+                <Field
+                  label={t('Renk', 'Colour')}
+                  value={a.color || ''}
+                  onChangeText={(v) => edit('color', v)}
+                />
+                <Field
+                  label={t('Marka', 'Brand')}
+                  value={a.brand || ''}
+                  onChangeText={(v) => edit('brand', v || null)}
+                />
+                <Field
+                  label={t('Model', 'Model')}
+                  value={a.model || ''}
+                  onChangeText={(v) => edit('model', v || null)}
+                />
+                <Field
+                  label={t('Herkese açık açıklama', 'Public description')}
+                  value={a.publicDescription}
+                  multiline
+                  onChangeText={(v) => edit('publicDescription', v)}
+                />
+                <Field
+                  label={t(
+                    'Ayırt edici özellikler (virgülle ayır)',
+                    'Distinctive features (comma separated)',
+                  )}
+                  defaultValue={a.features.join(', ')}
+                  onEndEditing={(e) =>
+                    edit(
+                      'features',
+                      e.nativeEvent.text
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    )
+                  }
+                />
+                <Action
+                  small
+                  tone="light"
+                  label={
+                    extra
+                      ? t('Ayrıntıları gizle', 'Hide details')
+                      : t('Diğer alanları düzenle', 'Edit more fields')
+                  }
+                  onPress={() => setExtra(!extra)}
+                />
+                {extra && (
+                  <Stack>
+                    {(
+                      [
+                        ['subcategory', t('Alt tür', 'Subtype')],
+                        ['secondaryColor', t('İkinci renk', 'Secondary colour')],
+                        ['material', t('Malzeme', 'Material')],
+                        ['urgencyReason', t('Öncelik nedeni', 'Urgency reason')],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <Field
+                        key={key}
+                        label={label}
+                        value={a[key] || ''}
+                        onChangeText={(v) => edit(key, v)}
+                      />
+                    ))}
+                    {(
+                      [
+                        [
+                          'condition',
+                          t('Durum', 'Condition'),
+                          [
+                            ['new', t('Yeni', 'New')],
+                            ['good', t('İyi', 'Good')],
+                            ['worn', t('Kullanılmış', 'Worn')],
+                            ['damaged', t('Hasarlı', 'Damaged')],
+                          ],
+                        ],
+                        [
+                          'estimatedValue',
+                          t('Tahmini değer', 'Estimated value'),
+                          [
+                            ['low', t('Düşük', 'Low')],
+                            ['medium', t('Orta', 'Medium')],
+                            ['high', t('Yüksek', 'High')],
+                          ],
+                        ],
+                        [
+                          'urgency',
+                          t('Öncelik', 'Urgency'),
+                          [
+                            ['normal', 'Normal'],
+                            ['high', t('Yüksek', 'High')],
+                          ],
+                        ],
+                      ] as const
+                    ).map(([key, label, choices]) => (
+                      <Stack key={key} gap={6}>
+                        <Txt size={14} bold>
+                          {label}
+                        </Txt>
+                        <Row wrap>
+                          {choices.map(([id, title]) => (
+                            <Chip
+                              key={id}
+                              active={a[key] === id}
+                              label={title}
+                              onPress={() => edit(key, id)}
+                            />
+                          ))}
+                        </Row>
+                      </Stack>
+                    ))}
+                    {(
+                      [
+                        ['visibleText', t('Görünen yazılar', 'Visible text')],
+                        ['keywords', t('Anahtar kelimeler', 'Keywords')],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <Field
+                        key={key}
+                        label={label}
+                        defaultValue={a[key].join(', ')}
+                        onEndEditing={(e) =>
+                          edit(
+                            key,
+                            e.nativeEvent.text
+                              .split(',')
+                              .map((v) => v.trim())
+                              .filter(Boolean),
+                          )
+                        }
+                      />
+                    ))}
+                  </Stack>
+                )}
+                {a.secretDetail && (
+                  <Tag
+                    tone="blue"
+                    icon="shield-checkmark-outline"
+                    label={t('Özel ayrıntı kaydedildi', 'Private detail saved')}
+                  />
+                )}
+                <Field
+                  label={
+                    a.secretDetail
+                      ? t('Özel ayrıntıyı değiştir (isteğe bağlı)', 'Replace private detail (optional)')
+                      : t(
+                          'Sahiplik doğrulaması için özel ayrıntı',
+                          'Private ownership verification detail',
+                        )
+                  }
+                  value={secret}
+                  onChangeText={setSecret}
+                  placeholder={t(
+                    'Yalnızca sahibinin bileceği bir işaret',
+                    'A mark only the owner would know',
+                  )}
+                />
+              </Card>
+            )}
+          </Stack>
+        }
+        right={
+          <Stack>
+            {!owned && (
+              <Card>
+                <Section title={t('Buluntu konumu', 'Found location')} icon="location-outline" />
+                <PlacePicker
+                  label={t('Bulunduğu bina', 'Building where found')}
+                  value={found}
+                  onChange={(v) => {
+                    setFound(v);
+                    setFloor('');
+                  }}
+                />
+                <Stack gap={6}>
+                  <Txt bold size={14}>
+                    {t('Kat', 'Floor')}
+                  </Txt>
+                  <Row wrap>
+                    <Chip
+                      label={t('Bilinmiyor', 'Unknown')}
+                      active={floor === ''}
+                      onPress={() => {
+                        setFloor('');
+                        setMeta((v) => ({ ...v, floorEstimate: null }));
+                      }}
+                    />
+                    {Array.from({ length: places.find((p) => p.id === found)?.floors || 1 }, (_, i) => (
+                      <Chip
+                        key={i}
+                        label={floorLabel(i, settings.lang)}
+                        active={floor === String(i)}
+                        onPress={() => setFloor(String(i))}
+                      />
+                    ))}
+                  </Row>
+                </Stack>
+                <Field
+                  label={t('Derslik / oda (isteğe bağlı)', 'Classroom / room (optional)')}
+                  placeholder={t('Ör. B-204', 'e.g. B-204')}
+                  value={room}
+                  onChangeText={setRoom}
+                />
+                <PlacePicker
+                  label={t('Emanet noktası', 'Held at')}
+                  value={held}
+                  onChange={setHeld}
+                  options={places
+                    .filter((p) => p.isDropoff)
+                    .sort((a, b) => Number(b.isOfficialDesk) - Number(a.isOfficialDesk))}
+                />
+                <Field
+                  label={t('Teslim notu', 'Pickup note')}
+                  value={note}
+                  onChangeText={setNote}
+                  placeholder={t('Ör. giriş katı danışması', 'e.g. ground-floor reception')}
+                />
+              </Card>
+            )}
+            {fail && <Message text={fail} />}
+            {a && (
+              <Card>
+                <Action
+                  icon={owned ? 'bookmark-outline' : 'checkmark-circle-outline'}
+                  label={
+                    owned
+                      ? t('Özel listeme kaydet', 'Save to my private list')
+                      : t('Buluntu ilanını yayınla', 'Publish found item')
+                  }
+                  busy={busy === 'post'}
+                  disabled={!!busy || !a.title.trim() || (!owned && (!found || !held))}
+                  onPress={submit}
+                />
+                {!owned && !found && (
+                  <Txt size={14} color={c.inkMuted}>
+                    {t(
+                      'Yayınlamak için bulunduğu binayı seç.',
+                      'Choose the building where it was found to publish.',
+                    )}
+                  </Txt>
+                )}
+              </Card>
+            )}
+            {result && (
+              <>
+                <MetadataPanel data={captureMeta()} />
+                <Forecast p={result.prediction} />
+                {a && <AnalysisPanel a={a} hasSecret={!!a.secretDetail || !!secret.trim()} />}
+              </>
+            )}
+          </Stack>
+        }
+      />
+    </Screen>
+  );
+}

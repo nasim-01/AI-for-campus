@@ -1,0 +1,374 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useApp } from '../src/context';
+import {
+  Action,
+  Card,
+  Chip,
+  c,
+  Field,
+  Head,
+  Message,
+  Progress,
+  Row,
+  Screen,
+  Section,
+  Stack,
+  Tag,
+  Txt,
+} from '../src/ui';
+import { type AssistResponse, type Match, type FoundPost, type LostReport } from '../src/types';
+import { Breakdown, ItemIcon } from '../src/item-views';
+import { MapFrame } from '../src/map-frame';
+import { clock, floorLabel } from '../src/data';
+import { Mark } from '../src/mark';
+import { LastSeenForm, type LastSeen } from '../src/last-seen';
+type Turn = { id: number; text: string; response?: AssistResponse; failed?: boolean; posted?: string };
+export default function Ask() {
+  const { api, t, day, place, user, settings, error, refresh } = useApp();
+  const params = useLocalSearchParams<{ q?: string }>(),
+    [input, setInput] = useState(''),
+    [turns, setTurns] = useState<Turn[]>([]),
+    [busy, setBusy] = useState(false),
+    [posting, setPosting] = useState<number | null>(null),
+    [fail, setFail] = useState(''),
+    [slow, setSlow] = useState(false);
+  const run = useRef(0);
+  useEffect(() => {
+    setInput(params.q || '');
+  }, [params.q]);
+  useEffect(() => {
+    run.current++;
+    setBusy(false);
+    setTurns([]);
+    setFail('');
+    return () => {
+      run.current++;
+    };
+  }, [settings.user, settings.lang]);
+  useEffect(() => {
+    if (!busy) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), 12000);
+    return () => clearTimeout(timer);
+  }, [busy]);
+  function update(id: number, patch: Partial<Turn>) {
+    setTurns((old) => old.map((v) => (v.id === id ? { ...v, ...patch } : v)));
+  }
+  async function send(inputText: string) {
+    const message = inputText.trim();
+    if (!message || busy) return;
+    const token = ++run.current,
+      id = Date.now();
+    setTurns((old) => [...old, { id, text: message }]);
+    setInput('');
+    setBusy(true);
+    setFail('');
+    try {
+      const history = turns
+        .flatMap((v) => [
+          { role: 'user', content: v.text },
+          ...(v.response ? [{ role: 'assistant', content: v.response.reply }] : []),
+        ])
+        .slice(-6);
+      const response = await api<AssistResponse>('/assist', { message, ...day, history });
+      if (token === run.current) update(id, { response });
+    } catch {
+      if (token === run.current) update(id, { failed: true });
+    } finally {
+      if (token === run.current) setBusy(false);
+    }
+  }
+  async function post(turn: Turn, override?: LastSeen) {
+    const r = turn.response;
+    if (!r?.lostDraft || posting != null) return;
+    setPosting(turn.id);
+    setFail('');
+    try {
+      const signal = day.signals
+        .filter((s) => s.itemId === r.itemId)
+        .sort((a, b) => b.at.localeCompare(a.at))[0];
+      const { report } = await api<{ report: LostReport }>('/lost', {
+        itemId: r.itemId,
+        analysis: r.lostDraft,
+        lastSeenAt: override?.at || signal?.at || null,
+        lastSeenPlaceId: override?.placeId || signal?.placeId || null,
+        lastSeenFloor: override?.floor ?? null,
+        lastSeenRoom: override?.room || null,
+        likelyPlaceIds: Array.from(
+          new Set([
+            ...(override?.placeId ? [override.placeId] : []),
+            ...r.retrace.map((g) => g.placeId),
+          ]),
+        ),
+      });
+      update(turn.id, { posted: report.createdAt });
+      refresh();
+    } catch {
+      setFail(error);
+    } finally {
+      setPosting(null);
+    }
+  }
+  function clear() {
+    run.current++;
+    setBusy(false);
+    setTurns([]);
+    setInput('');
+    setFail('');
+  }
+  return (
+    <Screen>
+      <Head
+        title={t('Refind’e sor', 'Ask Refind')}
+        sub={t(
+          'Önce buluntu panosuna, sonra kampüsteki izlerine bakar.',
+          'Check the found board, then retrace your campus day.',
+        )}
+        action={
+          turns.length ? (
+            <Action
+              small
+              tone="light"
+              icon="trash-outline"
+              label={t('Sohbeti temizle', 'Clear chat')}
+              onPress={clear}
+            />
+          ) : null
+        }
+      />
+      {!turns.length && (
+        <Card>
+          <Row>
+            <Mark size={30} />
+            <Txt display size={27}>
+              {t('Merhaba, ', 'Hi, ') + user.name + '.'}
+            </Txt>
+          </Row>
+          <Txt>
+            {day.trail.length
+              ? t(
+                  'Ne kaybettin? Panoyu kontrol edip bugün uğradığın yerlere bakabilirim.',
+                  'What went missing? I can check the board and the places you visited today.',
+                )
+              : t(
+                  'Ne kaybettin? Panoyu tarayabilirim. Rotanı da incelemem için Günlük izim ekranından örnek günü yükle.',
+                  'What went missing? I can check the board. Load your demo day in My trail to retrace your steps, too.',
+                )}
+          </Txt>
+        </Card>
+      )}
+      {turns.map((turn) => (
+        <Stack key={turn.id} gap={13}>
+          <View
+            style={{
+              alignSelf: 'flex-end',
+              borderRadius: 16,
+              paddingHorizontal: 18,
+              paddingVertical: 11,
+              maxWidth: '90%',
+              backgroundColor: c.ink,
+            }}
+          >
+            <Txt color="white">{turn.text}</Txt>
+          </View>
+          {turn.failed && (
+            <Message text={error} retry={() => send(turn.text)} label={t('Tekrar dene', 'Try again')} />
+          )}
+          {turn.response && (
+            <Stack>
+              <Card>
+                <Row>
+                  <Mark size={23} />
+                  <Txt bold>Refind</Txt>
+                </Row>
+                <View accessibilityLiveRegion="polite">
+                  <Txt>{turn.response.reply}</Txt>
+                </View>
+                <Tag
+                  tone={turn.response.provider === 'fallback' ? 'neutral' : 'pink'}
+                  label={
+                    turn.response.provider === 'fallback'
+                      ? t('Çevrimdışı, anahtar kelime eşleşmesi', 'Offline, keyword matching')
+                      : turn.response.provider
+                  }
+                />
+              </Card>
+              {turn.response.matches.slice(0, 3).map((m) => (
+                <MatchCard key={m.foundId} m={m} />
+              ))}
+              {!!turn.response.retrace.length && (
+                <Card>
+                  <Section title={t('Olası kayıp yerleri', 'Where you may have left it')} />
+                  <MapFrame
+                    layers="retrace,trail"
+                    compact
+                    height={180}
+                    focus={turn.response.retrace.map((g) => g.placeId).join(',')}
+                  />
+                  {turn.response.retrace.map((g, i) => (
+                    <Stack key={g.placeId} gap={5}>
+                      <Row>
+                        <View
+                          style={{
+                            width: 27,
+                            height: 27,
+                            borderRadius: 14,
+                            backgroundColor: i === 0 ? c.accent : c.accentSoft,
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Txt bold size={14} color={i === 0 ? 'white' : c.accentInk}>
+                            {i + 1}
+                          </Txt>
+                        </View>
+                        <Txt bold style={{ flex: 1 }}>
+                          {place(g.placeId)}
+                          {g.floor != null ? ', ' + floorLabel(g.floor, settings.lang) : ''}
+                        </Txt>
+                        <Txt bold>{g.probability}%</Txt>
+                      </Row>
+                      <Progress value={g.probability} />
+                      <Txt size={14} color={c.inkMuted}>
+                        {g.reason}
+                      </Txt>
+                    </Stack>
+                  ))}
+                </Card>
+              )}
+              {turn.response.suggestLostReport &&
+                turn.response.lostDraft &&
+                (turn.posted ? (
+                  <Message
+                    text={
+                      t(
+                        'Kayıp ilanı yayınlandı. Bir eşleşme olduğunda bildirim alacaksın.',
+                        'Lost report posted. You’ll be notified when a match appears.',
+                      ) +
+                      ' ' +
+                      clock(turn.posted)
+                    }
+                  />
+                ) : (
+                  <LastSeenForm
+                    unknown={!turn.response.itemId}
+                    busy={posting === turn.id}
+                    onPost={(override) => post(turn, override)}
+                  />
+                ))}{' '}
+            </Stack>
+          )}
+        </Stack>
+      ))}
+      {busy && (
+        <Message
+          text={
+            slow
+              ? t('Kontrol sürüyor…', 'Still checking…')
+              : t(
+                  'Pano ve ziyaret ettiğin yerler kontrol ediliyor…',
+                  'Checking the board and the places you visited…',
+                )
+          }
+        />
+      )}
+      {fail && <Message text={fail} />}
+      <Card>
+        <Row wrap>
+          {[
+            [t('Öğrenci kartımı kaybettim', 'Lost my student ID'), 'card-outline'],
+            [t('AirPods’umu kaybettim', 'Lost my AirPods'), 'headset-outline'],
+            [t('Mataram nerede?', 'Where’s my bottle?'), 'water-outline'],
+          ].map(([s, icon]) => (
+            <Chip key={s} label={s} icon={icon as any} onPress={() => send(s)} />
+          ))}
+        </Row>
+        <Field
+          label={t('Ne kaybettin?', 'What did you lose?')}
+          placeholder={t('Eşyanı kısaca tarif et…', 'Describe your item…')}
+          value={input}
+          onChangeText={setInput}
+          returnKeyType="send"
+          onSubmitEditing={() => send(input)}
+        />
+        <Action
+          label={t('Gönder', 'Send')}
+          endIcon="arrow-up"
+          onPress={() => send(input)}
+          disabled={!input.trim() || busy}
+          style={{ alignSelf: 'flex-end' }}
+        />
+        <Txt size={12} color={c.inkMuted}>
+          {t(
+            'Bu sorgu için özel rotan ve eşya sinyallerin asistanla paylaşılır.',
+            'Your private trail and item signals are shared with the assistant for this request.',
+          )}
+        </Txt>
+      </Card>
+    </Screen>
+  );
+}
+function MatchCard({ m }: { m: Match & { post: FoundPost } }) {
+  const { place, t } = useApp(),
+    [open, setOpen] = useState(false);
+  return (
+    <Card style={{ borderColor: c.trailLine }}>
+      <Row>
+        <ItemIcon post={m.post} small />
+        <Stack style={{ flex: 1 }} gap={4}>
+          <Tag
+            tone={m.probability >= 80 ? 'green' : 'orange'}
+            label={
+              m.probability >= 80
+                ? t('Güçlü eşleşme', 'Strong match')
+                : t('Olası eşleşme', 'Possible match')
+            }
+          />
+          <Txt display size={26}>
+            {m.post.analysis.title}
+          </Txt>
+        </Stack>
+        <View
+          style={{
+            minWidth: 57,
+            height: 57,
+            borderRadius: 30,
+            borderWidth: 3,
+            borderColor: m.probability >= 80 ? c.match.strong : c.match.possible,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Txt display size={23}>
+            {m.probability}%
+          </Txt>
+        </View>
+      </Row>
+      <Txt size={14}>
+        {place(m.post.foundPlaceId)}, {clock(m.post.foundAt)}. {t('Emanet', 'Held at')} —{' '}
+        {place(m.post.heldAtPlaceId)}
+      </Txt>
+      <Txt size={15} color={c.inkMuted}>
+        {m.reason}
+      </Txt>
+      <Row wrap>
+        <Action
+          small
+          tone="light"
+          label={t('Neden ', 'Why ') + m.probability + '%?'}
+          onPress={() => setOpen(!open)}
+        />
+        <Action
+          small
+          label={t('Bu eşya benim', 'This is mine')}
+          onPress={() => router.push({ pathname: '/item', params: { id: m.foundId, claim: '1' } })}
+        />
+      </Row>
+      {open && <Breakdown data={m.breakdown} />}
+    </Card>
+  );
+}
