@@ -14,6 +14,7 @@ export function PhotoReview({
   found,
   held,
   secret,
+  reference = false,
   onEdit,
   onRetake,
 }: {
@@ -26,6 +27,7 @@ export function PhotoReview({
   found: string;
   held: string;
   secret: boolean;
+  reference?: boolean;
   onEdit: () => void;
   onRetake: () => void;
 }) {
@@ -101,19 +103,28 @@ export function PhotoReview({
         </Row>
       )}
       <View style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 13, gap: 8 }}>
-        <Row wrap>
-          <Icon name="location-outline" size={18} color={c.accent} />
-          <Txt bold size={15}>
-            {[
-              found ? place(found) : null,
-              meta.floorEstimate != null ? floorLabel(meta.floorEstimate, settings.lang) : null,
-              meta.room,
-            ]
-              .filter(Boolean)
-              .join(', ') || t('Bina henüz seçilmedi', 'Building not selected')}
+        {reference ? (
+          <Txt size={14} color={c.inkMuted}>
+            {t(
+              'Bu eski fotoğraf yalnızca eşyanı tanımlamak için kullanılır. Son gördüğün yeri ve saati ayrıca seçebilirsin.',
+              'This reference photo identifies your item. Enter where and when you last saw it separately.',
+            )}
           </Txt>
-          <Tag label={source + ' / ' + clock(meta.capturedAt)} />
-        </Row>
+        ) : (
+          <Row wrap>
+            <Icon name="location-outline" size={18} color={c.accent} />
+            <Txt bold size={15}>
+              {[
+                found ? place(found) : null,
+                meta.floorEstimate != null ? floorLabel(meta.floorEstimate, settings.lang) : null,
+                meta.room,
+              ]
+                .filter(Boolean)
+                .join(', ') || t('Bina henüz seçilmedi', 'Building not selected')}
+            </Txt>
+            <Tag label={source + ' / ' + clock(meta.capturedAt)} />
+          </Row>
+        )}
         {held && (
           <Row>
             <Icon name="archive-outline" size={17} color={c.inkMuted} />
@@ -142,7 +153,11 @@ export function PhotoReview({
           small
           tone="flat"
           icon="camera-reverse-outline"
-          label={t('Yeniden çek / seç', 'Retake or choose photo')}
+          label={
+            reference
+              ? t('Başka fotoğraf seç', 'Choose another photo')
+              : t('Yeniden çek / seç', 'Retake or choose photo')
+          }
           onPress={onRetake}
         />
       </Row>

@@ -3,6 +3,7 @@ import { Alert, Linking, Platform, Switch } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
 import { useApp } from '../src/context';
+import { OwnerReference } from '../src/owner-reference';
 import {
   Action,
   Card,
@@ -40,6 +41,7 @@ export default function Me() {
     refresh,
     error,
     trackingProblem,
+    lostPhotoDraft,
   } = useApp();
   const [address, setAddress] = useState(settings.base),
     [msg, setMsg] = useState(''),
@@ -210,6 +212,7 @@ export default function Me() {
                       <Txt size={13}>{clock(r.createdAt)}</Txt>
                     </Row>
                     <Txt bold>{r.analysis.title}</Txt>
+                    {r.hasReferencePhoto && <OwnerReference id={r.id} />}
                     {r.lastSeenPlaceId && (
                       <Txt size={14} color={c.inkMuted}>
                         {[
@@ -236,6 +239,16 @@ export default function Me() {
               {!localErr && !reports.length && (
                 <Txt color={c.inkMuted}>{t('Açık kayıp ilanın yok.', 'No lost reports yet.')}</Txt>
               )}
+              <Action
+                small
+                tone="light"
+                icon="image-outline"
+                label={t('Fotoğrafla kayıp bildir', 'Report a loss with a photo')}
+                onPress={() => {
+                  lostPhotoDraft.current = null;
+                  router.push({ pathname: '/post', params: { mode: 'lost' } });
+                }}
+              />
               <Action
                 small
                 tone="light"

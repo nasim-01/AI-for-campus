@@ -136,7 +136,7 @@ const secondary: React.CSSProperties = {
   borderColor: '#c9cbbf',
 }
 
-export default function BrowserCapture({ lang, onCapture, onError }: BrowserCaptureProps) {
+export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=false }: BrowserCaptureProps) {
   const t = copy[lang]
   const input = useRef<HTMLInputElement>(null)
   const video = useRef<HTMLVideoElement>(null)
@@ -216,7 +216,7 @@ export default function BrowserCapture({ lang, onCapture, onError }: BrowserCapt
     try {
       const img = new Image()
       img.src = url
-      const [, metadata] = await Promise.all([img.decode(), fileMetadata(file)])
+      const [, metadata] = await Promise.all([img.decode(), galleryOnly ? emptyMetadata() : fileMetadata(file)])
       const preview = picture(img, img.naturalWidth, img.naturalHeight)
       if (mounted.current) onCapture(photo(preview, metadata))
     } catch {
@@ -265,12 +265,12 @@ export default function BrowserCapture({ lang, onCapture, onError }: BrowserCapt
           </>
         ) : (
           <>
-            <button type="button" style={primary} disabled={busy} onClick={start}>
+            {!galleryOnly && <button type="button" style={primary} disabled={busy} onClick={start}>
               {t.camera}
-            </button>
+            </button>}
             <button
               type="button"
-              style={secondary}
+              style={galleryOnly ? primary : secondary}
               disabled={busy}
               onClick={() => input.current?.click()}
             >
@@ -279,10 +279,10 @@ export default function BrowserCapture({ lang, onCapture, onError }: BrowserCapt
           </>
         )}
       </div>
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+      {!galleryOnly && <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
         <input type="checkbox" checked={gps} onChange={(e) => setGps(e.target.checked)} />
         {t.gps}
-      </label>
+      </label>}
       <input
         type="file"
         accept="image/*"

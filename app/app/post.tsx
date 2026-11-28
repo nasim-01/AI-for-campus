@@ -22,6 +22,7 @@ import BrowserCapture from '../src/browser-capture';
 import { PhotoReview } from '../src/photo-review';
 import { pickPhoto, type Photo } from '../src/native-capture';
 import { PlacePicker } from '../src/place-picker';
+import { LastSeenForm, type LastSeen } from '../src/last-seen';
 import { AnalysisPanel, Forecast, MetadataPanel } from '../src/item-views';
 import type { CaptureMetadata, FoundPost, ItemAnalysis, Prediction, Match } from '../src/types';
 import { cats, floorLabel } from '../src/data';
@@ -51,8 +52,12 @@ function emptyMetadata(): Meta {
 }
 export default function Post() {
   const params = useLocalSearchParams<{ mode?: string }>(),
-    owned = params.mode === 'owned';
-  const { t, api, user, day, saveDay, settings, places, place, error, refresh } = useApp();
+    owned = params.mode === 'owned',
+    lost = params.mode === 'lost',
+    finder = !owned && !lost;
+  const { t, api, user, day, saveDay, settings, places, place, error, refresh, lostPhotoDraft } =
+    useApp();
+  const draft = lostPhotoDraft.current?.userId === user.id ? lostPhotoDraft.current : null;
   const [photo, setPhoto] = useState<Photo | null>(null),
     [hint, setHint] = useState(''),
     [meta, setMeta] = useState<Meta>(emptyMetadata),
@@ -78,7 +83,7 @@ export default function Post() {
     [done, setDone] = useState(false);
   useEffect(() => {
     setPhoto(null);
-    setHint('');
+    setHint(lost ? draft?.description || '' : '');
     setA(null);
     setResult(null);
     setFound('');
@@ -95,7 +100,7 @@ export default function Post() {
     setReview(false);
     setVision(false);
     setShowLocation(false);
-  }, [user.id, owned]);
+  }, [user.id, owned, lost]);
   useEffect(() => {
     if (!published) return;
     let live = true;
@@ -182,11 +187,11 @@ export default function Post() {
       const b = usePhoto
         ? { imageBase64: photo.imageBase64, mediaType: photo.mediaType, hint: hint.trim() || undefined }
         : { text: hint.trim() };
-      const res = await api<Result>('/ai/analyze', { ...b, metadata: captureMeta() });
+      const res = await api<Result>('/ai/analyze', lost ? b : { ...b, metadata: captureMeta() });
       merge(res);
       setVision(!!usePhoto);
       setReview(!!photo);
-      setShowLocation(!owned && !found && !res.metadata.nearestPlaceId);
+      setShowLocation(finder && !found && !res.metadata.nearestPlaceId);
       setReviewedPhoto(!!usePhoto && !res.analysis.secretDetail && res.analysis.category !== 'id_card');
     } catch (e) {
       if (photo && !useText && String(e).includes('503')) {
@@ -205,7 +210,7 @@ export default function Post() {
   function edit<K extends keyof ItemAnalysis>(key: K, value: ItemAnalysis[K]) {
     setA((old) => (old ? { ...old, [key]: value } : old));
   }
-  async function submit() {
+  async function submit(lastSeen?: LastSeen) {
     if (!a || !a.title.trim() || busy) return;
     setBusy('post');
     setFail('');
@@ -222,7 +227,21 @@ export default function Post() {
             }
           : {}),
       };
-      if (owned) {
+      if (lost) {
+        await api('/lost', {
+          analysis,
+          itemId: draft?.itemId ?? null,
+          lastSeenAt: lastSeen?.at || draft?.at || null,
+          lastSeenPlaceId: lastSeen?.placeId || draft?.placeId || null,
+          lastSeenFloor: lastSeen?.floor ?? null,
+          lastSeenRoom: lastSeen?.room || null,
+          likelyPlaceIds: [...new Set([lastSeen?.placeId, ...(draft?.likely || [])].filter(Boolean))],
+          ...(photo && { imageBase64: photo.imageBase64, mediaType: photo.mediaType }),
+        });
+        lostPhotoDraft.current = null;
+        refresh();
+        router.replace('/me');
+      } else if (owned) {
         await saveDay({
           ...day,
           items: [...day.items, { ...analysis, id: 'it_' + Date.now(), photoUrl: null }],
@@ -292,7 +311,7 @@ export default function Post() {
         </Card>
       </Screen>
     );
-  const locationForm = !owned && (
+  const locationForm = finder && (
     <Card>
       <Section title={t('Buluntu konumu', 'Found location')} icon="location-outline" />
       <PlacePicker
@@ -348,29 +367,33 @@ export default function Post() {
       />
     </Card>
   );
-  const saveAction = a && (
-    <Card>
-      <Action
-        icon={owned ? 'bookmark-outline' : 'checkmark-circle-outline'}
-        label={
-          owned
-            ? t('Özel listeme kaydet', 'Save to my private list')
-            : t('Buluntu ilanını yayınla', 'Publish found item')
-        }
-        busy={busy === 'post'}
-        disabled={!!busy || !a.title.trim() || (!owned && (!found || !held))}
-        onPress={submit}
-      />
-      {!owned && !found && (
-        <Txt size={14} color={c.inkMuted}>
-          {t(
-            'Yayınlamak için bulunduğu binayı seç.',
-            'Choose the building where it was found to publish.',
-          )}
-        </Txt>
-      )}
-    </Card>
-  );
+  const saveAction =
+    a &&
+    (lost ? (
+      <LastSeenForm unknown={!draft?.placeId} busy={!!busy || !a.title.trim()} onPost={submit} />
+    ) : (
+      <Card>
+        <Action
+          icon={owned ? 'bookmark-outline' : 'checkmark-circle-outline'}
+          label={
+            owned
+              ? t('Özel listeme kaydet', 'Save to my private list')
+              : t('Buluntu ilanını yayınla', 'Publish found item')
+          }
+          busy={busy === 'post'}
+          disabled={!!busy || !a.title.trim() || (!owned && (!found || !held))}
+          onPress={() => submit()}
+        />
+        {!owned && !found && (
+          <Txt size={14} color={c.inkMuted}>
+            {t(
+              'Yayınlamak için bulunduğu binayı seç.',
+              'Choose the building where it was found to publish.',
+            )}
+          </Txt>
+        )}
+      </Card>
+    ));
   if (review && a && photo && result)
     return (
       <Screen key="review">
@@ -396,7 +419,8 @@ export default function Post() {
               provider={result.provider}
               ms={result.ms}
               found={found}
-              held={owned ? '' : held}
+              held={finder ? held : ''}
+              reference={lost}
               secret={!!a.secretDetail || !!secret.trim()}
               onEdit={() => setReview(false)}
               onRetake={() => {
@@ -414,7 +438,7 @@ export default function Post() {
           right={
             <Stack>
               {fail && <Message text={fail} />}
-              {!owned && (
+              {finder && (
                 <Action
                   small
                   tone="light"
@@ -430,7 +454,7 @@ export default function Post() {
               )}
               {showLocation && locationForm}
               {saveAction}
-              {!owned && <Forecast p={result.prediction} />}
+              {finder && <Forecast p={result.prediction} />}
             </Stack>
           }
         />
@@ -450,17 +474,28 @@ export default function Post() {
             />
           ) : null
         }
-        title={owned ? t('Eşyamı kaydet', 'Add my item') : t('Bir eşya buldum', 'I found something')}
+        title={
+          lost
+            ? t('Fotoğrafla kayıp bildir', 'Report a loss with a photo')
+            : owned
+              ? t('Eşyamı kaydet', 'Add my item')
+              : t('Bir eşya buldum', 'I found something')
+        }
         sub={
-          owned
+          lost
             ? t(
-                'Özel eşya listene fotoğraf veya açıklama ekle.',
-                'Add a photo or description to your private item list.',
+                'Eşyanın önceki bir fotoğrafını seç. Fotoğraftaki özellikler buluntularla karşılaştırılır.',
+                'Choose an earlier photo of your item. Its features will be compared with found items.',
               )
-            : t(
-                'Eşyayı tanımla ve nereden teslim alınacağını belirt.',
-                'Identify the item and choose where it can be collected.',
-              )
+            : owned
+              ? t(
+                  'Özel eşya listene fotoğraf veya açıklama ekle.',
+                  'Add a photo or description to your private item list.',
+                )
+              : t(
+                  'Eşyayı tanımla ve nereden teslim alınacağını belirt.',
+                  'Identify the item and choose where it can be collected.',
+                )
         }
       />
       <TwoCol
@@ -486,16 +521,18 @@ export default function Post() {
                   />
                 )}
                 {Platform.OS === 'web' ? (
-                  <BrowserCapture lang={settings.lang} onCapture={receive} />
+                  <BrowserCapture lang={settings.lang} onCapture={receive} galleryOnly={lost} />
                 ) : (
                   <Stack>
                     <Row wrap>
-                      <Action
-                        icon="camera-outline"
-                        label={t('Fotoğraf çek', 'Take photo')}
-                        onPress={() => choose(true)}
-                        disabled={!!busy}
-                      />
+                      {!lost && (
+                        <Action
+                          icon="camera-outline"
+                          label={t('Fotoğraf çek', 'Take photo')}
+                          onPress={() => choose(true)}
+                          disabled={!!busy}
+                        />
+                      )}
                       <Action
                         tone="light"
                         icon="images-outline"
@@ -504,14 +541,16 @@ export default function Post() {
                         disabled={!!busy}
                       />
                     </Row>
-                    <Row>
-                      <Switch
-                        accessibilityLabel={t('Çekim konumu', 'Capture location')}
-                        value={gps}
-                        onValueChange={setGps}
-                      />
-                      <Txt size={14}>{t('Çekim konumunu ekle', 'Include capture location')}</Txt>
-                    </Row>
+                    {!lost && (
+                      <Row>
+                        <Switch
+                          accessibilityLabel={t('Çekim konumu', 'Capture location')}
+                          value={gps}
+                          onValueChange={setGps}
+                        />
+                        <Txt size={14}>{t('Çekim konumunu ekle', 'Include capture location')}</Txt>
+                      </Row>
+                    )}
                   </Stack>
                 )}
                 <Field
@@ -548,10 +587,15 @@ export default function Post() {
                 )}
                 {photo && (
                   <Txt size={12} color={c.inkMuted}>
-                    {t(
-                      'Kimlik ve özel doğrulama ayrıntısı içeren fotoğraflar panoda gösterilmez.',
-                      'ID photos and images with private verification details are withheld from the board.',
-                    )}
+                    {lost
+                      ? t(
+                          'Referans fotoğrafın yalnızca senin kayıp ilanında görünür.',
+                          'Your reference photo is visible only in your own lost report.',
+                        )
+                      : t(
+                          'Kimlik ve özel doğrulama ayrıntısı içeren fotoğraflar panoda gösterilmez.',
+                          'ID photos and images with private verification details are withheld from the board.',
+                        )}
                   </Txt>
                 )}
               </Card>
@@ -753,8 +797,8 @@ export default function Post() {
             {saveAction}
             {result && (
               <>
-                <MetadataPanel data={captureMeta()} />
-                <Forecast p={result.prediction} />
+                {!lost && <MetadataPanel data={captureMeta()} />}
+                {!lost && <Forecast p={result.prediction} />}
                 {a && <AnalysisPanel a={a} hasSecret={!!a.secretDetail || !!secret.trim()} />}
               </>
             )}

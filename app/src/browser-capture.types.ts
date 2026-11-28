@@ -14,6 +14,7 @@ export interface BrowserPhoto {
   }
 }
 export interface BrowserCaptureProps {
+  galleryOnly?: boolean
   lang: 'tr' | 'en'
   onCapture: (photo: BrowserPhoto) => void
   onError?: (message: string) => void
