@@ -255,7 +255,7 @@ export default function Ask() {
                     label={
                       turn.response.provider === 'fallback'
                         ? t('Çevrimdışı eşleştirme', 'Offline matching')
-                        : turn.response.provider
+                        : t('Yapay zekâ', 'AI') + ' · ' + turn.response.provider.split(' · ')[0]
                     }
                   />
                 )}
@@ -514,21 +514,24 @@ function MatchCard({ m }: { m: Match & { post: FoundPost } }) {
             {m.post.analysis.title}
           </Txt>
         </Stack>
-        <View
-          style={{
-            minWidth: 57,
-            height: 57,
-            borderRadius: 30,
-            borderWidth: 3,
-            borderColor: m.probability >= 80 ? c.match.strong : c.match.possible,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Txt display size={23}>
-            {m.probability}%
-          </Txt>
-        </View>
+        <Stack gap={2} style={{ alignItems: 'center' }}>
+          <View
+            style={{
+              minWidth: 57,
+              height: 57,
+              borderRadius: 30,
+              borderWidth: 3,
+              borderColor: m.probability >= 80 ? c.match.strong : c.match.possible,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Txt display size={23}>
+              {m.probability}%
+            </Txt>
+          </View>
+          <Txt size={11} color={c.inkMuted}>{t('eşleşme puanı', 'match score')}</Txt>
+        </Stack>
       </Row>
       <Txt size={14}>
         {place(m.post.foundPlaceId)}, {clock(m.post.foundAt)}. {t('Emanet', 'Held at')} —{' '}
@@ -541,7 +544,7 @@ function MatchCard({ m }: { m: Match & { post: FoundPost } }) {
         <Action
           small
           tone="light"
-          label={t('Neden ', 'Why ') + m.probability + '%?'}
+          label={t('Bu puan neden?', 'Why this score?')}
           onPress={() => setOpen(!open)}
         />
         <Action

@@ -963,3 +963,4 @@ footer span {
     justify-self: end;
   }
 }
+.demo-badge{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:#FFF1C2;color:#6B4E00;font-size:12px;font-weight:700}

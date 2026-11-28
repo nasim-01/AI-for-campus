@@ -380,8 +380,8 @@ export async function assist(raw: unknown, userId: string, lang: Lang): Promise<
   const reply = strong
     ? trText(
         lang,
-        `%${top.probability} olasılıkla eşyan bulundu. ${pname(top.post.heldAtPlaceId, lang)} üzerinden teslim talebi oluşturabilirsin.`,
-        `There's a ${top.probability}% match. You can request pickup at ${pname(top.post.heldAtPlaceId, lang)}.`,
+        `Eşleşme puanı ${top.probability}: eşyan bu olabilir. ${pname(top.post.heldAtPlaceId, lang)} üzerinden teslim talebi oluşturabilirsin.`,
+        `Match score ${top.probability}: this may be your item. You can request pickup at ${pname(top.post.heldAtPlaceId, lang)}.`,
       )
     : retrace.length
       ? trText(

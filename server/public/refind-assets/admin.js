@@ -399,7 +399,10 @@ function makeShell() {
   $('heroKicker').innerHTML =
     icon('campus', 16) +
     ' PAÜ / ' +
-    t('KAYIP EŞYA MERKEZİ', 'LOST PROPERTY OFFICE')
+    t('KAYIP EŞYA MERKEZİ', 'LOST PROPERTY OFFICE') +
+    ' <span class="demo-badge">' +
+    t('DEMO VERİSİ · 60 gün örnek geçmiş', 'DEMO DATA · 60 days sample history') +
+    '</span>'
   $('metricsTitle').textContent = t('Operasyon özeti', 'Operations summary')
   $('periodLabel').innerHTML =
     '<small class="history-note">' +

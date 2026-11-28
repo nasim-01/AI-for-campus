@@ -182,7 +182,7 @@ export default function Reports() {
                       <Stack gap={3} style={{ flex: 1 }}>
                         <Tag
                           tone={m.probability >= 80 ? 'green' : 'orange'}
-                          label={m.probability + '% ' + t('eşleşme', 'match')}
+                          label={t('Eşleşme puanı ', 'Match score ') + m.probability}
                         />
                         <Txt bold>{m.post.analysis.title}</Txt>
                       </Stack>

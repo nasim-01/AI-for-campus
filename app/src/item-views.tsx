@@ -82,6 +82,13 @@ export function BoardItem({ post }: { post: FoundPost }) {
         <Stack style={{ flex: 1 }} gap={5}>
           <Row wrap gap={6}>
             <Status status={post.status} />
+            {(post.hasSecret || post.analysis.category === 'id_card') && (
+              <Tag
+                icon="lock-closed-outline"
+                tone="blue"
+                label={t('Fotoğraf gizli: sahiplik doğrulaması için', 'Photo hidden to protect the ownership check')}
+              />
+            )}
             {post.analysis.urgency === 'high' && <Tag label={t('Acil', 'Urgent')} tone="orange" />}
           </Row>
           <Txt display size={25}>
