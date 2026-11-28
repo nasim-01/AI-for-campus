@@ -116,7 +116,7 @@ function record(l: InternalLost, f: InternalFound, s: Visual, lang: Lang) {
     }
     db.matches.unshift(m)
   } else if (probability >= m.probability) Object.assign(m, { probability, breakdown, reason: s.reason })
-  if (m.probability >= 70 && m.status === 'suggested') {
+  if (m.status === 'suggested') {
     m.status = 'notified'
     l.status = 'matched'
     const floor = f.metadata.floorEstimate

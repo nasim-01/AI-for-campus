@@ -1,11 +1,21 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Platform } from 'react-native';
+import { enablePush, pushSupported } from '../src/push';
 import { router } from 'expo-router';
 import { useApp } from '../src/context';
 import { Action, Card, c, Head, Message, Row, Screen, Tag, Txt } from '../src/ui';
 import { clock } from '../src/data';
 import type { Notification } from '../src/types';
 export default function Inbox() {
-  const { t, api, notes, refresh } = useApp();
+  const { t, api, notes, refresh, settings } = useApp();
+  const [pushMessage, setPushMessage] = useState('');
+  async function subscribe() {
+    try {
+      const enabled = await enablePush(api, settings.lang);
+      setPushMessage(enabled ? t('Bu cihaz için bildirimler açık.', 'Alerts are enabled on this device.') :
+        t('Bildirim iznini tarayıcı ayarlarından açabilirsin.', 'Allow notifications in your browser settings.'));
+    } catch { setPushMessage(t('Cihaz bildirimleri etkinleştirilemedi.', 'Could not enable device alerts.')); }
+  }
   async function open(n: Notification) {
     await api('/notifications/' + n.id + '/read', {}).catch(() => {});
     refresh();
@@ -18,6 +28,9 @@ export default function Inbox() {
   return (
     <Screen>
       <Head title={t('Bildirimler', 'Notifications')} />
+      {pushSupported() ? <Action tone="light" label={t('Bu cihazda eşleşme bildirimi al', 'Enable match alerts on this device')} onPress={subscribe} /> :
+        Platform.OS === 'web' && <Txt size={14}>{t('Bu bağlantıda eşleşmeler uygulama içinde bildirilir. Tarayıcı arka plan bildirimleri için desteklenen bir HTTPS veya localhost bağlantısı gerekir.', 'Matches appear here on this connection. Browser background alerts require a supported HTTPS or localhost connection.')}</Txt>}
+      {!!pushMessage && <Message text={pushMessage} />}
       {!notes.length && (
         <Message
           text={t(

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { defaultServer, emptyDay, request, type Language, type Personal } from './data';
@@ -37,6 +37,7 @@ function useModel() {
     active = useRef(settings.user);
   active.current = settings.user;
   const lastNote = useRef('');
+  useEffect(() => { lastNote.current = ''; setNotes([]); }, [settings.user, settings.base]);
   const t = useCallback((tr: string, en: string) => (settings.lang === 'tr' ? tr : en), [settings.lang]);
   const api = useCallback(
     <T,>(path: string, body?: unknown) =>
@@ -165,9 +166,10 @@ function useModel() {
   useEffect(() => {
     if (!ready) return;
     let live = true;
-    lastNote.current = '';
-    setNotes([]);
+    let polling = false;
     async function poll() {
+      if (polling) return;
+      polling = true;
       try {
         const all = await api<Notification[]>('/notifications');
         if (!live) return;
@@ -178,13 +180,15 @@ function useModel() {
           if (Platform.OS !== 'web')
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         }
-      } catch {}
+      } catch {} finally { polling = false; }
     }
     void poll();
-    const timer = setInterval(poll, 4000);
+    const timer = setInterval(poll, 2500);
+    const foreground = AppState.addEventListener('change', (s) => { if (s === 'active') void poll(); });
     return () => {
       live = false;
       clearInterval(timer);
+      foreground.remove();
     };
   }, [ready, api, revision]);
   useEffect(() => {

@@ -1,4 +1,6 @@
 import 'dotenv/config'
+import { restoreDemo } from './demo-state'
+import { pushRoutes } from './push'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import cors from 'cors'
 import fs from 'node:fs'
@@ -66,6 +68,7 @@ function caller(req: Request): User {
   if (!u) throw new HttpError(403, 'Geçersiz kullanıcı.', 'Unknown demo user.')
   return u
 }
+pushRoutes(api, caller)
 function staff(req: Request): User {
   const u = caller(req)
   if (!req.get('x-user-id') || u.role === 'student')

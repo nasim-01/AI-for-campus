@@ -1,3 +1,4 @@
+import { sendMatchPush } from './push'
 import fs from 'node:fs'
 import { campusZone, campusInstant, completedDemoDay, shiftDay } from './campus-time'
 import path from 'node:path'
@@ -249,8 +250,9 @@ export function notify(
   body: Bilingual,
   refs: Partial<Pick<Notification, 'foundId' | 'lostId' | 'claimId'>> = {},
 ) {
+  const id = uid('n')
   db.notifications.unshift({
-    id: uid('n'),
+    id,
     userId,
     kind,
     title: title.tr,
@@ -264,6 +266,7 @@ export function notify(
     claimId: null,
     ...refs,
   })
+  if (kind === 'match') sendMatchPush(userId, id)
 }
 export function notificationView(n: (typeof db.notifications)[number], lang: Lang): Notification {
   const { titleEn, bodyEn, ...rest } = n
