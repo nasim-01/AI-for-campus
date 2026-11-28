@@ -5,7 +5,8 @@ import { aiJson, getProviderConfig, setProviderConfig } from '../src/ai';
 test('vision failover validates the JSON and keeps provider credentials private', async t => {
   const original = getProviderConfig().providers;
   const testKey = 'in-process-test-key';
-  setProviderConfig(original.map(p => ({...p, apiKey: testKey, enabled: ['groq','openrouter'].includes(p.id)})));
+  const chain = ['openrouter','groq'].map(id => original.find(p=>p.id===id)!);
+  setProviderConfig(chain.map(p => ({...p, apiKey: testKey, enabled:true})));
   const urls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
     urls.push(url);

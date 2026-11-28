@@ -16,7 +16,7 @@ The second command builds the Expo web app and starts the local server. On subse
 | View | Local address |
 | --- | --- |
 | Elif’s phone trail and assistant | [Owner](http://localhost:4000/?role=owner) |
-| Can’s finder and camera | [Finder](http://localhost:4000/?role=finder) |
+| Can’s finder and camera | [Finder](http://localhost:4000/post?role=finder) |
 | Ayşe’s desk and Murat’s campus dashboard | [Institutional dashboard](http://localhost:4000/admin) |
 | Campus map | [Map](http://localhost:4000/map) |
 
@@ -36,6 +36,8 @@ For an Android phone connected over USB with ADB already authorized, use `npm ru
 4. **Close the recovery.** Open the match in Elif’s view, show its score breakdown and submit a claim. Approve it in the staff queue and show the four-digit code on Elif’s screen. Switch to the institutional dashboard to show recovery rate, time to return, categories, heatmap and insights.
 
 The seeded alternative uses *“AirPods kulaklığımı kaybettim”* to retrace Elif’s day and *“Öğrenci kimliğimi kaybettim”* for an existing found item. Item records live in server memory for the rehearsal. Restarting the server reloads the seed. Demo identity switching is intended for a trusted local network.
+
+For a camera-free rehearsal, use the included [espresso photograph](demo/espresso.png). Report a brown espresso cup and saucer first, then select the photograph in the finder view. The same vision endpoint analyzes uploads and live captures. The photograph is by Rachel Michetti at Pikolo Espresso Bar and was released under CC0. [Photo provenance](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.coffee)
 
 ## Verify
 
