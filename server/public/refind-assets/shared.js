@@ -84,23 +84,8 @@ const categories = {
 }
 const category = (key) =>
   categories[key] ? t(...categories[key]) : String(key ?? '')
-const trPlaces = {
-  'main-gate': 'Ana giriş',
-  security: 'Güvenlik',
-  library: 'Kütüphane bankosu',
-  'library-study': 'Çalışma salonu',
-  eng: 'Mühendislik',
-  'eng-civil': 'İnşaat ve Jeoloji',
-  yemekhane: 'Yemekhane',
-  rektorluk: 'Rektörlük',
-  sports: 'Spor salonu',
-  congress: 'Kongre merkezi',
-  iibf: 'İİBF',
-  teknoloji: 'Teknoloji',
-  tip: 'Tıp fakültesi',
-}
 const placeName = (p) =>
-  p ? t(trPlaces[p.id] || p.name, p.short || p.name) : '—'
+  p ? (lang === 'tr' && p.shortTr) || p.short || p.name : '—'
 const layerNames = {
   heat: ['Yoğunluk', 'Heat'],
   lost: ['Kayıp', 'Lost'],

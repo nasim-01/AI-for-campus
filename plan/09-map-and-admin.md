@@ -2,13 +2,13 @@
 
 Both are static pages served by the backend, so they work on the projector, inside the phone app (WebView) and in the web app (iframe).
 They use the CSS variables and chart/map colours from `07` and the layouts from `08` (Admin dashboard section).
-Libraries come from a CDN with pinned versions: **Leaflet 1.9.4**, **leaflet.heat 0.2.0**, **Chart.js 4.4.x**. They need an internet connection on the demo laptop/phone.
+The server bundles **Leaflet 1.9.4**, **leaflet.heat 0.2.0**, **Chart.js 4.4.9**, fonts and the campus basemap. The dashboard and map work on the local network without an external tile service.
 
 ## A. `public/map.html` (served at `/map`)
-**Query string:** `layers=heat,lost,found,held,retrace,trail` (any subset), `days=30`, `focus=placeId,placeId`, `trail=<urlencoded JSON [{placeId,start}]>` (optional, sent by the app for "My trail"), `embed=1` (hides the page chrome), `height=`.
+**Query string:** `layers=heat,lost,found,held,retrace,trail` (any subset), `days=30`, `embed=1` (hides page chrome), and `height=`. The app puts private trail and focus data in the URL fragment, for example `#trail=<encoded JSON [{placeId,start}]>&focus=placeId,placeId`. Updating the fragment redraws the overlay locally.
 **Behaviour**
-- Leaflet map centred on `campus.center` (from `GET /places`; include the campus object in `/places` as the header `x-campus`, or add `GET /campus`. Pick one and use it consistently. Simplest: hard-code the centre 37.7397, 29.1017 and zoom 16).
-- Tiles: CARTO light (`https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png`, with OSM + CARTO attribution). Optional toggle: Esri World Imagery satellite.
+- Leaflet opens at the university map's initial view (37.7371 N, 29.1026 E), then fits the selected places or trail.
+- The bundled basemap uses projected OpenStreetMap buildings, roads and land cover. Place coordinates come from the university's published venue records. [Coordinate sources and footprint checks](campus-locations.md)
 - **Places:** a small control-circle marker (hollow ring, 07 style) per place, with a tooltip showing `short` and the Turkish `name`. Official desks get a filled square marker labelled "Lost & Found".
 - **heat:** `L.heatLayer` from `GET /map/points?layers=lost&days=`, weight 1 each, radius 28, blur 22, gradient from `07`. *This is "where things get lost".*
 - **lost / found:** circle markers coloured per `07`, with a popup: title, time ago, place.

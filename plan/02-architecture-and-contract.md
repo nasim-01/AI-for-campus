@@ -15,9 +15,8 @@ Everything else in `plan/` builds against this file. If something here has to ch
 | Network | Laptop runs the server on `0.0.0.0:4000`. Phone and laptop on the **same phone hotspot**. | No deploy. |
 
 ## Campus
-**Pamukkale Üniversitesi (PAÜ), Kınıklı Yerleşkesi, Denizli.** The campus centre is ≈ 37.7397 N, 29.1017 E.
-Places are in `05-seed-data.json` with real building names. **Building coordinates are approximate** and must be checked
-(drop a pin on each building in Google Maps and copy the coordinates). This is a 10-minute setup task.
+**Pamukkale Üniversitesi (PAÜ), Kınıklı Yerleşkesi, Denizli.** The official campus map opens at 37.7371 N, 29.1026 E.
+The seed uses the university's gate and venue points. Indoor services use their host building's coordinates. The library and Rectorate share a building. [Coordinate sources and footprint checks](campus-locations.md)
 
 ## Repo layout
 ```

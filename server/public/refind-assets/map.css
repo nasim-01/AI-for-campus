@@ -221,9 +221,38 @@ main {
   background: #fff;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .rank-box.focus { animation: focus-ring 2.4s ease-out infinite }
-  @keyframes focus-ring {
-    from { outline: 1px solid #b4236e88 }
-    to { outline: 7px solid #b4236e00 }
+  .rank-box.focus {
+    animation: focus-ring 2.4s ease-out infinite;
   }
+  @keyframes focus-ring {
+    from {
+      outline: 1px solid #b4236e88;
+    }
+    to {
+      outline: 7px solid #b4236e00;
+    }
+  }
+}
+.service-picker details {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.service-picker summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.service-picker h2 {
+  display: none;
+}
+.visit-picker {
+  display: grid;
+  gap: 4px;
+}
+.visit-picker button {
+  text-align: left;
+  font-size: 13px;
+  padding: 5px;
+}
+.rank-box.trail.multiple {
+  font-size: 13px;
 }

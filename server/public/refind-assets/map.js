@@ -1,25 +1,32 @@
-const privateParams = new URLSearchParams(location.hash.slice(1))
 const embed = params.get('embed') === '1'
 const layers = new Set(
   (params.get('layers') ?? 'heat,held,found')
     .split(',')
     .filter((k) => layerNames[k]),
 )
-const focusIds = (privateParams.get('focus') || params.get('focus') || '')
-  .split(',')
-  .filter(Boolean)
 const days = Math.max(1, Math.min(365, Number(params.get('days')) || 30))
 const mapUser = params.get('user') || params.get('userId') || 'u_elif'
-let trail = []
-try {
-  const raw = JSON.parse(
-    privateParams.get('trail') || params.get('trail') || '[]',
-  )
-  if (Array.isArray(raw))
-    trail = raw
-      .filter((s) => s && typeof s.placeId === 'string')
-      .sort((a, b) => String(a.start).localeCompare(String(b.start)))
-} catch {}
+let focusIds = [],
+  trail = []
+
+function readOverlay() {
+  const fragment = new URLSearchParams(location.hash.slice(1))
+  focusIds = (fragment.get('focus') ?? params.get('focus') ?? '')
+    .split(',')
+    .filter(Boolean)
+  trail = []
+  try {
+    const raw = JSON.parse(fragment.get('trail') ?? params.get('trail') ?? '[]')
+    if (Array.isArray(raw)) {
+      trail = raw
+        .filter((s) => s && typeof s.placeId === 'string')
+        .sort((a, b) => String(a.start).localeCompare(String(b.start)))
+    }
+  } catch {
+    /* A malformed fragment yields an empty overlay. */
+  }
+}
+readOverlay()
 $('brand').innerHTML = brand
 $('mapTitle').textContent = t('Kampüs haritası', 'Campus map')
 document.title = 'Refind · ' + $('mapTitle').textContent
@@ -49,7 +56,7 @@ const map = L.map('map', {
   scrollWheelZoom: !embed,
   maxBounds: extent,
   maxBoundsViscosity: 0.9,
-}).setView([37.7397, 29.1026], 16.5)
+}).setView([37.7371, 29.1026], 16.5)
 map.attributionControl.setPrefix(false)
 L.imageOverlay('/refind-assets/campus.svg', extent, {
   attribution:
@@ -87,7 +94,11 @@ function centerMap() {
     ? trail.map((s) => places.find((p) => p.id === s.placeId)).filter(Boolean)
     : []
   const targets = focused.length ? focused : stops.length ? stops : places
-  if (targets.length === 1) map.setView([targets[0].lat, targets[0].lng], 17.5)
+  if (
+    targets.length &&
+    targets.every((p) => p.lat === targets[0].lat && p.lng === targets[0].lng)
+  )
+    map.setView([targets[0].lat, targets[0].lng], 17.5)
   else if (targets.length)
     map.fitBounds(
       targets.map((p) => [p.lat, p.lng]),
@@ -111,16 +122,25 @@ function popupTitle(p) {
     escapeHTML(placeName(p)) +
     '</h2><p>' +
     escapeHTML(p.name) +
-    '</p>'
+    '</p>' +
+    (p.locationScope === 'building-proxy'
+      ? '<p class="muted">' +
+        t(
+          'İşaret hizmetin bulunduğu binayı gösterir.',
+          'Pin marks the building that houses this service.',
+        ) +
+        '</p>'
+      : '')
   )
 }
-function makeMarker(p, options, content) {
+function makeMarker(p, options, content, selectOnTap = true) {
   const m = L.marker([p.lat, p.lng], {
     title: placeName(p),
     alt: placeName(p),
     ...options,
   }).addTo(markers)
-  m.bindPopup(content).on('click', () => notify(p.id))
+  m.bindPopup(content)
+  if (selectOnTap) m.on('click', () => notify(p.id))
   return m
 }
 function divIcon(css, html, size, anchor) {
@@ -168,6 +188,29 @@ $('layerControls').addEventListener('click', (e) => {
   draw()
   loadMap()
 })
+function arrangeLabels() {
+  const area = $('map').getBoundingClientRect()
+  if (!area.width || !area.height) return
+  const occupied = []
+  for (const el of [...$('map').querySelectorAll('.place-label')].reverse()) {
+    const r = el.getBoundingClientRect()
+    const outside =
+      r.left < area.left ||
+      r.right > area.right ||
+      r.top < area.top ||
+      r.bottom > area.bottom
+    const overlaps = occupied.some(
+      (b) =>
+        r.left < b.right + 4 &&
+        r.right > b.left - 4 &&
+        r.top < b.bottom + 2 &&
+        r.bottom > b.top - 2,
+    )
+    el.style.visibility = outside || overlaps ? 'hidden' : 'visible'
+    if (!outside && !overlaps) occupied.push(r)
+  }
+}
+map.on('moveend zoomend resize', () => requestAnimationFrame(arrangeLabels))
 function draw() {
   const openAt = map._popup?.isOpen() ? map._popup.getLatLng() : null
   markers.clearLayers()
@@ -200,37 +243,91 @@ function draw() {
       },
     }).addTo(map)
   }
-  for (const p of places) {
-    const held = points.find((pt) => pt.placeId === p.id && pt.kind === 'held')
-    let body = popupTitle(p)
-    if (p.isOfficialDesk && layers.has('held')) {
-      body +=
-        '<p><strong>' +
-        fmt(held?.weight || 0) +
-        '</strong> ' +
-        t('emanet eşya', 'items in custody') +
-        '</p>'
-      const cats = held?.categoryCounts || {}
-      body +=
-        '<ul>' +
-        Object.entries(cats)
+  const sites = new Map()
+  for (const place of places) {
+    const key = [place.lat, place.lng].join(',')
+    if (!sites.has(key)) sites.set(key, [])
+    sites.get(key).push(place)
+  }
+  const routeOnly =
+    layers.size &&
+    [...layers].every((layer) => layer === 'trail' || layer === 'retrace')
+  for (const members of sites.values()) {
+    const p = members[0],
+      shared = members.length > 1
+    if (routeOnly && embed && params.get('compact') === '1') continue
+    const hasDesk = members.some((site) => site.isOfficialDesk)
+    const records = points.filter((pt) =>
+      members.some((place) => place.id === pt.placeId),
+    )
+    const held = records.filter((row) => row.kind === 'held')
+    const count = held.reduce((n, row) => n + row.weight, 0)
+    const siteTitle = shared
+      ? t('Rektörlük ve kütüphane', 'Rectorate and library')
+      : placeName(p)
+    const detail = (place) => {
+      const desk = held.find((row) => row.placeId === place.id)
+      const categories = Object.entries(desk?.categoryCounts || {})
+      return (
+        popupTitle(place) +
+        (place.isOfficialDesk && layers.has('held')
+          ? '<p><strong>' +
+            fmt(desk?.weight || 0) +
+            '</strong> ' +
+            t('emanet eşya', 'items in custody') +
+            '</p>' +
+            '<ul>' +
+            categories
+              .map(
+                ([key, n]) =>
+                  '<li>' + escapeHTML(category(key)) + ' · ' + fmt(n) + '</li>',
+              )
+              .join('') +
+            '</ul>'
+          : '')
+      )
+    }
+    const popup = shared
+      ? '<p class="map-popup-kind">' +
+        t('Ortak bina', 'Shared building') +
+        '</p><h2>' +
+        escapeHTML(siteTitle) +
+        '</h2><div class="service-picker">' +
+        members
           .map(
-            ([key, n]) =>
-              '<li>' + escapeHTML(category(key)) + ' · ' + fmt(n) + '</li>',
+            (place) =>
+              '<details><summary data-service="' +
+              escapeHTML(place.id) +
+              '">' +
+              escapeHTML(placeName(place)) +
+              (place.isOfficialDesk && layers.has('held')
+                ? ' · ' +
+                  fmt(held.find((row) => row.placeId === place.id)?.weight || 0)
+                : '') +
+              '</summary>' +
+              detail(place) +
+              '</details>',
           )
           .join('') +
-        '</ul>'
-    }
-    const showCount = p.isOfficialDesk && layers.has('held')
-    const opts = showCount
-      ? {
-          icon: divIcon('marker-box', fmt(held?.weight || 0), 23),
-          zIndexOffset: 350,
-        }
-      : p.isOfficialDesk
-        ? { icon: divIcon('marker-box', '', 12), zIndexOffset: 220 }
-        : { icon: divIcon('place-ring', '', 9) }
-    const m = makeMarker(p, opts, body)
+        '</div>'
+      : detail(p)
+    const markerIcon =
+      hasDesk && layers.has('held')
+        ? divIcon('marker-box', fmt(count), 23)
+        : hasDesk
+          ? divIcon('marker-box', '', 12)
+          : divIcon('place-ring', '', 9)
+    const marker = makeMarker(
+      p,
+      {
+        icon: markerIcon,
+        title: siteTitle,
+        alt: siteTitle,
+        zIndexOffset: hasDesk ? 350 : 0,
+      },
+      popup,
+      !shared,
+    )
     const label = [
       'security',
       'library',
@@ -241,29 +338,35 @@ function draw() {
       'teknoloji',
       'main-gate',
     ].includes(p.id)
-    m.bindTooltip(escapeHTML(placeName(p)), {
+    marker.bindTooltip(escapeHTML(siteTitle), {
       permanent: label,
       className: 'place-label',
       direction: ['security', 'yemekhane', 'teknoloji'].includes(p.id)
         ? 'top'
         : 'bottom',
-      offset: [0, 0],
       opacity: 1,
     })
     for (const kind of ['lost', 'found']) {
       if (!layers.has(kind)) continue
-      const reports = points
-        .filter((pt) => pt.kind === kind && pt.placeId === p.id)
+      const reports = records
+        .filter((pt) => pt.kind === kind)
         .sort((a, b) => String(b.at).localeCompare(String(a.at)))
       if (!reports.length) continue
-      const title =
+      const body =
         '<p class="map-popup-kind">' +
         layerName(kind) +
         ' · ' +
         fmt(reports.length) +
         '</p><h2>' +
-        escapeHTML(placeName(p)) +
-        '</h2>'
+        escapeHTML(siteTitle) +
+        '</h2><ul>' +
+        reports
+          .map(
+            (pt) =>
+              '<li>' + escapeHTML(pt.title) + ' · ' + day(pt.at) + '</li>',
+          )
+          .join('') +
+        '</ul>'
       makeMarker(
         p,
         {
@@ -274,16 +377,11 @@ function draw() {
             kind === 'found' ? [-7, 7] : [17, 7],
           ),
           zIndexOffset: 200,
+          title: siteTitle,
+          alt: siteTitle,
         },
-        title +
-          '<ul>' +
-          reports
-            .map(
-              (pt) =>
-                '<li>' + escapeHTML(pt.title) + ' · ' + day(pt.at) + '</li>',
-            )
-            .join('') +
-          '</ul>',
+        body,
+        !shared,
       )
     }
   }
@@ -295,13 +393,64 @@ function draw() {
       stops.map((s) => [s.p.lat, s.p.lng]),
       { color: '#b4236e', weight: 3, opacity: 0.75 },
     ).addTo(markers)
-    stops.forEach((s, i) =>
-      makeMarker(
-        s.p,
-        { icon: divIcon('rank-box trail', i + 1, 21), zIndexOffset: 420 + i },
-        popupTitle(s.p) + '<p>' + time(s.start) + '</p>',
-      ),
-    )
+    const visitsBySite = new Map()
+    stops.forEach((stop, idx) => {
+      const key = [stop.p.lat, stop.p.lng].join(',')
+      if (!visitsBySite.has(key)) visitsBySite.set(key, [])
+      visitsBySite.get(key).push({ ...stop, rank: idx + 1 })
+    })
+    for (const visits of visitsBySite.values()) {
+      const latest = visits.at(-1)
+      const content =
+        visits.length === 1
+          ? popupTitle(latest.p) + '<p>' + time(latest.start) + '</p>'
+          : '<h2>' +
+            t('Bu binadaki ziyaretler', 'Visits at this building') +
+            '</h2><div class="visit-picker">' +
+            visits
+              .map(
+                (v) =>
+                  '<button data-service="' +
+                  escapeHTML(v.p.id) +
+                  '">' +
+                  v.rank +
+                  ' · ' +
+                  escapeHTML(placeName(v.p)) +
+                  ' · ' +
+                  time(v.start) +
+                  '</button>',
+              )
+              .join('') +
+            '</div>'
+      const rank =
+        visits.length === 1 ? latest.rank : visits.map((v) => v.rank).join('·')
+      const marker = makeMarker(
+        latest.p,
+        {
+          icon: divIcon(
+            'rank-box trail' + (visits.length > 1 ? ' multiple' : ''),
+            rank,
+            visits.length > 1 ? 29 : 21,
+          ),
+          zIndexOffset: 420 + latest.rank,
+        },
+        content,
+        visits.length === 1,
+      )
+      if (routeOnly)
+        marker.bindTooltip(escapeHTML(placeName(latest.p)), {
+          permanent: true,
+          className: 'place-label',
+          direction:
+            {
+              eng: 'left',
+              yemekhane: 'top',
+              'library-study': 'right',
+              library: 'right',
+              sports: 'bottom',
+            }[latest.p.id] || 'bottom',
+        })
+    }
   }
   focusIds.forEach((id, i) => {
     const p = places.find((p) => p.id === id)
@@ -312,6 +461,7 @@ function draw() {
         popupTitle(p),
       )
   })
+  requestAnimationFrame(arrangeLabels)
   if (openAt && selected) {
     const marker = markers
       .getLayers()
@@ -357,6 +507,21 @@ async function loadMap() {
     }
   }
 }
+$('map').addEventListener(
+  'click',
+  (event) => {
+    const service = event.target.closest('[data-service]')
+    if (service) notify(service.dataset.service)
+  },
+  true,
+)
+window.addEventListener('hashchange', () => {
+  readOverlay()
+  map.closePopup()
+  updateControls()
+  draw()
+  centerMap()
+})
 updateControls()
 loadMap()
 setInterval(loadMap, 15000)
