@@ -18,7 +18,7 @@ const statusQuestion =
 const reportList =
   /ilanlarim|bildirimlerim|bildirdigim esyalar|kayiplarim|ne(?:ler)? kaybettim|kayip listem|my (?:lost )?reports|report history|items i reported|previously reported|reported items|what have i (?:lost|reported)|my lost items/
 const savedList = /kayitli esyalar|esyalarimi (?:listele|goster)|envanter|saved items|my inventory|my saved/
-const claimList = /taleplerim|teslim talepleri|my (?:pickup )?claims/
+const claimList = /taleplerim|teslim talepleri|talebim|my (?:pickup )?claims?\b|my pickup requests?/
 export const isFollowup = (s: string) =>
   statusQuestion.test(normalize(s)) ||
   /^(peki|sonra|neden|nereye|nerede|hangisi|o\b|onun|onu|orada|why\b|then\b|where\b|what about|what next|and\b|it\b|that\b|how\b)/.test(
@@ -138,7 +138,8 @@ export function accountReply(
   if (
     q.action === 'claims' ||
     (!q.selection &&
-      (claimList.test(text) || (isSpecificClaim && !q.context && !rankReports(q.message, rows).length)))
+      ((!q.context && claimList.test(text)) ||
+        (isSpecificClaim && !q.context && !rankReports(q.message, rows).length)))
   ) {
     const claims = claimsFor()
     return {
@@ -184,8 +185,22 @@ export function accountReply(
         ...base(t('Hangi kayıp ilanını kastediyorsun?', 'Which lost report do you mean?')),
         options: options(ranked.map((v) => v.r)),
       }
+    if (!report && current?.kind === 'saved' && isSpecificClaim) {
+      const claims = claimsFor()
+      return {
+        ...base(
+          claims.length
+            ? t(
+                'Bu kayıtlı eşyanın bağlı bir kayıp ilanı yok. Hesabındaki teslim talepleri aşağıda.',
+                'This saved item has no linked lost report. Your account’s pickup requests are shown below.',
+              )
+            : t('Bu hesapta teslim talebi yok.', 'This account has no pickup requests.'),
+        ),
+        focus: current,
+        claims,
+      }
+    }
     if (!report && namedSavedId && !ranked.length) return null
-    if (!report && !current && rows.length === 1) report = rows[0]
     if (!report && (!current || current.kind === 'report')) return listReports()
   }
   if (!report) return null
@@ -213,7 +228,10 @@ export function accountReply(
     reply +=
       ' ' +
       (matches.length
-        ? t(matches.length + ' olası eşleşme var.', matches.length === 1 ? 'One possible match.' : matches.length + ' possible matches.')
+        ? t(
+            matches.length + ' olası eşleşme var.',
+            matches.length === 1 ? 'One possible match.' : matches.length + ' possible matches.',
+          )
         : t('Henüz bir eşleşme kaydedilmedi.', 'No match has been recorded yet.'))
   return {
     ...base(reply),
