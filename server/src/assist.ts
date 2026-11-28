@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { campusZone } from './campus-time'
+import { accountReply, isFollowup } from './account-assist'
 import {
   analysis,
   analysisSchema,
@@ -20,8 +21,13 @@ import type { AssistResponse, ItemAnalysis, OwnedItem, RetraceGuess, TrailVisit,
 const ts = z.iso.datetime({ offset: true })
 const placeId = z.string().refine((s) => !!place(s))
 const message = z.string().trim().min(1).max(3000)
+const focus = z.object({ kind: z.enum(['saved', 'report']), id: z.string().max(100) })
 export const assistBody = z.object({
   message,
+  action: z.enum(['saved', 'reports', 'claims']).optional(),
+  selection: focus.optional(),
+  context: focus.optional(),
+  choices: z.array(focus).max(100).optional(),
   items: z
     .array(analysisSchema.extend({ id: z.string().max(100), photoUrl: z.string().nullable().optional() }))
     .max(100)
@@ -178,7 +184,55 @@ export async function assist(raw: unknown, userId: string, lang: Lang): Promise<
     trail: body.trail,
     signals: body.signals,
   }
-  const initial = guess(body.message, personal.items)
+  if (!body.selection && body.choices?.length) {
+    const s = normalize(body.message).trim()
+    const options = body.choices.filter((v) =>
+      v.kind === 'saved'
+        ? personal.items.some((i) => i.id === v.id)
+        : db.lost.some((r) => !r.synthetic && r.ownerId === userId && r.id === v.id),
+    )
+    const ordinal = /^(?:(?:the|number|no)\s+)?(\d+)(?:[.])?(?:\s|$)/.exec(s)
+    const idx = ordinal
+      ? Number(ordinal[1]) - 1
+      : /^(?:the )?(first|ilk|birinci)/.test(s)
+        ? 0
+        : /^(?:the )?(second|ikinci)/.test(s)
+          ? 1
+          : /^(?:the )?(third|ucuncu)/.test(s)
+            ? 2
+            : /^(?:the )?(last|sonuncu)/.test(s)
+              ? options.length - 1
+              : -1
+    const titled = options
+      .map((v) => ({
+        ...v,
+        title:
+          v.kind === 'saved'
+            ? personal.items.find((i) => i.id === v.id)!.title
+            : db.lost.find((r) => r.id === v.id)!.analysis.title,
+      }))
+      .filter((v) =>
+        [v.title, localized(v.title, 'tr'), localized(v.title, 'en')].some((n) => normalize(n) === s),
+      )
+    if (options[idx]) body.selection = options[idx]
+    else if (titled.length === 1) body.selection = { kind: titled[0].kind, id: titled[0].id }
+  }
+  const named = guess(body.message, personal.items)
+  const context =
+    body.context?.kind === 'report' &&
+    named &&
+    db.lost.some((r) => r.ownerId === userId && r.id === body.context!.id && r.itemId !== named.id)
+      ? undefined
+      : body.context
+  const account = accountReply({ ...body, context }, userId, personal.items, lang, named?.id)
+  if (account) return account
+  const chosen =
+    body.selection?.kind === 'saved' ? personal.items.find((i) => i.id === body.selection!.id) : undefined
+  const previous =
+    context?.kind === 'saved' && isFollowup(body.message)
+      ? personal.items.find((i) => i.id === context.id)
+      : undefined
+  const initial = chosen ?? named ?? previous ?? null
   const draft = initial ?? inferItem(body.message, lang)
   function prepare(a: ItemAnalysis, id: string | null) {
     const ev = evidence(id, personal, lang),
@@ -286,7 +340,7 @@ export async function assist(raw: unknown, userId: string, lang: Lang): Promise<
           !conflicts(body.message, i),
       )
     : undefined
-  if (selectedByModel && selectedByModel.id !== id) {
+  if (!chosen && !previous && selectedByModel && selectedByModel.id !== id) {
     id = selectedByModel.id
     selected = selectedByModel
     prepared = prepare(selected, id)
@@ -347,6 +401,7 @@ export async function assist(raw: unknown, userId: string, lang: Lang): Promise<
   return {
     reply: modelAgrees ? response!.data.reply : reply,
     itemId: id,
+    ...(id && { focus: { kind: 'saved' as const, id } }),
     matches: prepared.matches,
     retrace,
     suggestLostReport: !strong,

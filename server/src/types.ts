@@ -124,7 +124,18 @@ export interface Notification {
 
 export interface RetraceGuess { placeId: string; probability: number; reason: string; floor?: number; }
 
+export type AssistFocus = {kind:'saved'|'report';id:string}
+export type AssistOption = AssistFocus & {title:string;status?:LostStatus;createdAt?:string}
+export type AssistClaim = {id:string;foundId:string;title:string;status:Claim['status'];pickupCode:string|null;heldAtPlaceId:string}
+export interface AssistReport {
+  id:string;title:string;status:LostStatus;createdAt:string;resolvedAt:string|null;
+  lastSeenAt:string|null;lastSeenPlaceId:string|null;lastSeenFloor:number|null;lastSeenRoom:string|null
+}
 export interface AssistResponse {
+  focus?: AssistFocus;
+  options?: AssistOption[];
+  report?: AssistReport;
+  claims?: AssistClaim[];
   reply: string;                    // ≤ 3 short sentences
   itemId: string | null;
   matches: (Match & { post: FoundPost })[];   // probability >= 50, sorted desc

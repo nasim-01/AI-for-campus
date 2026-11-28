@@ -160,6 +160,10 @@ test(
     assert.ok((await api('/notifications')).some((n) => n.kind === 'match' && n.foundId === post.id))
     const claim = await api('/claims', owner, { foundId: post.id, answer: secret })
     assert.equal(claim.status, 'pending_staff')
+    const pending = await api('/assist', owner, { message: 'Mataramın durumu nedir?' })
+    assert.equal(pending.report.id, report.id)
+    assert.equal(pending.claims[0].status, 'pending_staff')
+    assert.equal(pending.claims[0].pickupCode, null)
     assert.ok(
       !(await send('/claims/' + claim.id + '/decision', owner, { decision: 'approved', note: '' })).ok,
     )
@@ -176,6 +180,48 @@ test(
     assert.equal((await api('/stats', desk)).kpis.lostTotal, before.lostTotal + 1)
     const insights = await api('/stats/insights', desk, undefined, 'en')
     assert.ok(insights.insights.length >= 3)
+    const quick = await api('/lost', owner, {
+      text: 'Kahverengi porselen kahve fincanımı sınıfta unuttum.',
+      category: 'other',
+      lastSeenPlaceId: 'eng',
+      lastSeenFloor: 1,
+      lastSeenRoom: 'B-210',
+    })
+    assert.equal(quick.report.analysis.color, 'kahverengi')
+    assert.equal(quick.report.lastSeenRoom, 'B-210')
+    const mine = await api('/assist', owner, { message: 'Show my lost reports' }, 'en')
+    assert.deepEqual(new Set(mine.options.map((o) => o.id)), new Set([quick.report.id, report.id]))
+    const picked = await api('/assist', owner, { message: 'the second one', choices: mine.options }, 'en')
+    assert.equal(picked.report.id, report.id)
+    assert.equal(picked.report.status, 'returned')
+    const pickup = await api(
+      '/assist',
+      owner,
+      { message: 'Where do I pick it up?', context: picked.focus },
+      'en',
+    )
+    assert.equal(pickup.claims[0].pickupCode, settled.pickupCode)
+    assert.equal(pickup.claims[0].heldAtPlaceId, 'security')
+    assert.ok(!JSON.stringify(pickup).includes(secret))
+    const stranger = await api(
+      '/assist',
+      finder,
+      { message: 'What is the pickup code?', selection: picked.focus },
+      'en',
+    )
+    assert.equal(stranger.report, undefined)
+    assert.ok(!JSON.stringify(stranger).includes(settled.pickupCode))
+    const saved = await api('/assist', owner, { ...trail, message: 'Kayıtlı eşyalarımı göster' })
+    assert.ok(saved.options.some((o) => o.id === 'it_airpods' && o.kind === 'saved'))
+    const chosen = await api('/assist', owner, {
+      ...trail,
+      message: 'Bunu nerede aramalıyım?',
+      selection: { kind: 'saved', id: 'it_airpods' },
+    })
+    assert.equal(chosen.itemId, 'it_airpods')
+    assert.equal(chosen.retrace[0].placeId, 'library-study')
+    const next = await api('/assist', owner, { ...trail, message: 'Peki sonra?', context: chosen.focus })
+    assert.equal(next.itemId, 'it_airpods')
     await api('/dev/reset', 'u_murat', {})
     assert.equal((await send(referenceRoute, owner)).status, 404)
     assert.ok(!(await readdir(uploads)).some((name) => name.startsWith(report.id)))

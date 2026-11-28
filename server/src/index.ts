@@ -12,6 +12,7 @@ import {
   personal,
   analysis,
   analysisSchema,
+  categories,
   metadata,
   metadataSchema,
   now,
@@ -30,7 +31,8 @@ import {
 import { bi, localized, trText, type Lang } from './i18n'
 import { reset } from './history'
 import { stats, publicFound, mapPoints, prediction } from './stats'
-import { analyze, insights } from './tasks'
+import { analyze, insights, inferItem } from './tasks'
+import {isUnsafePhoto,markUnsafePhoto} from './photo-privacy'
 import { assist } from './assist'
 import { enqueue, sweep, resetEngine, visibleMatches, matchView } from './engine'
 import { HttpError, claim, decision, claimView } from './claims'
@@ -98,7 +100,9 @@ const foundBody = z.object({
   heldNote: short.default(''),
 })
 const lostBody = z.object({
-  analysis: analysisSchema,
+  analysis: analysisSchema.optional(),
+  text:z.string().trim().min(1).max(3000).optional(),
+  category:z.enum(categories).optional(),
   imageBase64: uploaded.nullish(),
   mediaType: z.string().optional(),
   itemId: short.nullish(),
@@ -136,7 +140,7 @@ function saveImage(
   if (!raw) return null
   const image = readImage(raw, mime)
   // Raw photos can expose an ID or the answer even when their text fields are masked.
-  if (privateImage) return null
+  if (privateImage||isUnsafePhoto(image.buf)) return null
   const filename = id + '.' + image.ext
   fs.writeFileSync(path.join(uploads, filename), image.buf, { flag: 'wx' })
   return '/uploads/' + filename
@@ -151,6 +155,16 @@ function resetAll() {
   }
 }
 reset()
+const stateFile = process.env.REFIND_STATE_FILE ||
+  (!process.env.REFIND_UPLOAD_DIR && Number(process.env.PORT || 4000) === 4000
+    ? path.join(root, '../.refind/demo-state.json') : null)
+if (stateFile) {
+  const save = restoreDemo(stateFile, referencePhotos)
+  api.use((req, res, next) => {
+    if (req.method === 'POST') res.once('finish', save)
+    next()
+  })
+}
 setAiEventSink((text) => event('provider_fallback', text))
 api.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -295,11 +309,17 @@ api.post('/lost', (req, res) => {
   const u = caller(req),
     lang = locale(req),
     b = lostBody.parse(req.body)
+  if(!b.analysis&&!b.text)throw new HttpError(400,'Eşyanızı tarif edin.','Describe your item.')
+  const item=b.analysis?analysis(b.analysis):inferItem(b.text!,lang)
+  if(b.category&&!b.analysis){
+    if(item.subcategory===item.category)item.subcategory=b.category
+    item.category=b.category
+  }
   const l: InternalLost = {
     id: uid('l'),
     ownerId: u.id,
     itemId: b.itemId ?? null,
-    analysis: analysis(b.analysis),
+    analysis: analysis(item),
     lastSeenAt: b.lastSeenAt ?? null,
     lastSeenPlaceId: b.lastSeenPlaceId ?? null,
     lastSeenFloor: b.lastSeenFloor ?? null,
@@ -335,7 +355,10 @@ api.get('/matches', (req, res) => {
     .map((m) => ({ ...matchView(m, lang), post: publicFound(realPost(m.foundId), lang) }))
   res.json(rows)
 })
-api.post('/assist', async (req, res) => res.json(await assist(req.body, caller(req).id, locale(req))))
+api.post('/assist', async (req, res) => {
+  if(!req.get('x-user-id'))throw new HttpError(403,'Asistan için hesap seçin.','Select an account to use the assistant.')
+  res.json(await assist(req.body, caller(req).id, locale(req)))
+})
 api.get('/claims', (req, res) => {
   const u = caller(req),
     isStaff = u.role !== 'student',
@@ -454,7 +477,7 @@ app.use(
   }),
 )
 app.use(express.static(assets, { index: false }))
-const expoRoutes = ['/', '/post', '/notifications', '/me', '/item', '/campus-map', '/board', '/ask']
+const expoRoutes = ['/', '/post', '/notifications', '/me', '/item', '/campus-map', '/board', '/ask','/reports','/report-lost']
 app.get(expoRoutes, (req, res, next) => {
   if (!req.get('accept')?.includes('text/html') || !fs.existsSync(path.join(webDist, 'index.html')))
     return next()
