@@ -17,6 +17,7 @@ type AiJob<T> = {
   system: string
   input: unknown
   image?: { base64: string; mime: string }
+  maxTokens?: number
   validate: (value: unknown) => value is T
 }
 const env = process.env
@@ -185,7 +186,7 @@ async function request<T>(provider: Provider, job: AiJob<T>, retry = false) {
     body: JSON.stringify({
       model,
       temperature: 0.2,
-      max_tokens: job.image ? 2000 : 1500,
+      max_tokens: job.maxTokens ?? (job.image ? 2000 : 1500),
       response_format: { type: 'json_object' },
       ...(provider.id === 'groq' && model?.startsWith('openai/gpt-oss')
         ? { reasoning_effort: 'low' }

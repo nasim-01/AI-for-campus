@@ -27,7 +27,10 @@ import { AnalysisPanel, Forecast, MetadataPanel } from '../src/item-views';
 import type { CaptureMetadata, FoundPost, ItemAnalysis, Prediction, Match } from '../src/types';
 import { cats, floorLabel } from '../src/data';
 type Meta = CaptureMetadata & { room?: string | null };
+type PhotoCandidate = { analysis: ItemAnalysis; prediction: Prediction; secret?: string };
 type Result = {
+  candidates?: PhotoCandidate[];
+  publicPhotoSafe?: boolean;
   analysis: ItemAnalysis;
   metadata: Meta;
   prediction: Prediction;
@@ -55,8 +58,7 @@ export default function Post() {
     owned = params.mode === 'owned',
     lost = params.mode === 'lost',
     finder = !owned && !lost;
-  const { t, api, user, day, saveDay, settings, places, place, error, refresh, lostPhotoDraft } =
-    useApp();
+  const { t, api, user, day, saveDay, settings, places, place, error, refresh, lostPhotoDraft } = useApp();
   const draft = lostPhotoDraft.current?.userId === user.id ? lostPhotoDraft.current : null;
   const [photo, setPhoto] = useState<Photo | null>(null),
     [hint, setHint] = useState(''),
@@ -78,6 +80,9 @@ export default function Post() {
     [showLocation, setShowLocation] = useState(false),
     [extra, setExtra] = useState(false),
     [secret, setSecret] = useState(''),
+    [candidates, setCandidates] = useState<PhotoCandidate[]>([]),
+    [candidateIndex, setCandidateIndex] = useState<number | null>(null),
+    [submitted, setSubmitted] = useState<number[]>([]),
     [published, setPublished] = useState<FoundPost | null>(null),
     [owners, setOwners] = useState(0),
     [done, setDone] = useState(false);
@@ -86,6 +91,9 @@ export default function Post() {
     setHint(lost ? draft?.description || '' : '');
     setA(null);
     setResult(null);
+    setCandidates([]);
+    setCandidateIndex(null);
+    setSubmitted([]);
     setFound('');
     setHeld('security');
     setPublished(null);
@@ -135,6 +143,9 @@ export default function Post() {
     setMeta({ ...emptyMetadata(), ...p.metadata });
     setA(null);
     setResult(null);
+    setCandidates([]);
+    setCandidateIndex(null);
+    setSubmitted([]);
     setManual(false);
     setReviewedPhoto(false);
     setReview(false);
@@ -178,6 +189,44 @@ export default function Post() {
     if (floor === '' && res.metadata.floorEstimate != null) setFloor(String(res.metadata.floorEstimate));
     if (res.analysis.suggestedDropoffPlaceId) setHeld(res.analysis.suggestedDropoffPlaceId);
   }
+  const multiple = candidates.length > 1;
+  function openCandidate(index: number) {
+    const selected = candidates[index];
+    if (!selected || submitted.includes(index)) return;
+    setCandidateIndex(index);
+    setA(selected.analysis);
+    setSecret(selected.secret || '');
+    setResult((old) => (old ? { ...old, prediction: selected.prediction } : old));
+    setHeld(selected.analysis.suggestedDropoffPlaceId || 'security');
+    setReview(true);
+    setExtra(false);
+    setFail('');
+  }
+  function chooseAnother() {
+    if (candidateIndex !== null && a)
+      setCandidates((all) =>
+        all.map((item, i) => (i === candidateIndex ? { ...item, analysis: a, secret } : item)),
+      );
+    setPublished(null);
+    setCandidateIndex(null);
+    setA(null);
+    setSecret('');
+    setFail('');
+  }
+  function clearPhoto() {
+    setReview(false);
+    setPhoto(null);
+    setA(null);
+    setResult(null);
+    setCandidates([]);
+    setCandidateIndex(null);
+    setSubmitted([]);
+    setMeta(emptyMetadata());
+    setFail('');
+    setSecret('');
+    setManual(false);
+    setReviewedPhoto(false);
+  }
   async function analyze(useText = false) {
     if (busy) return;
     setBusy('analyze');
@@ -189,10 +238,25 @@ export default function Post() {
         : { text: hint.trim() };
       const res = await api<Result>('/ai/analyze', lost ? b : { ...b, metadata: captureMeta() });
       merge(res);
+      const objects =
+        usePhoto && res.candidates?.length
+          ? res.candidates
+          : [{ analysis: res.analysis, prediction: res.prediction }];
+      setCandidates(objects);
+      setCandidateIndex(objects.length === 1 ? 0 : null);
+      setSubmitted([]);
+      setSecret('');
+      if (objects.length > 1) setA(null);
       setVision(!!usePhoto);
       setReview(!!photo);
       setShowLocation(finder && !found && !res.metadata.nearestPlaceId);
-      setReviewedPhoto(!!usePhoto && !res.analysis.secretDetail && res.analysis.category !== 'id_card');
+      setReviewedPhoto(
+        !!usePhoto &&
+          objects.length === 1 &&
+          res.publicPhotoSafe === true &&
+          !res.analysis.secretDetail &&
+          res.analysis.category !== 'id_card',
+      );
     } catch (e) {
       if (photo && !useText && String(e).includes('503')) {
         setManual(true);
@@ -200,6 +264,14 @@ export default function Post() {
           t(
             'Görsel analizi şu anda kullanılamıyor. Görünür özellikleri yazıp açıklamayı analiz edebilirsin.',
             'Image analysis is unavailable. Describe visible features and analyze the description.',
+          ),
+        );
+      } else if (String(e).includes('422')) {
+        setManual(true);
+        setFail(
+          t(
+            'Bildirilecek eşya seçilemedi. Yakından bir fotoğraf seç veya eşyayı tarif et.',
+            'No reportable item was identified. Choose a closer photo or describe the item.',
           ),
         );
       } else setFail(error);
@@ -211,7 +283,13 @@ export default function Post() {
     setA((old) => (old ? { ...old, [key]: value } : old));
   }
   async function submit(lastSeen?: LastSeen) {
-    if (!a || !a.title.trim() || busy) return;
+    if (
+      !a ||
+      !a.title.trim() ||
+      busy ||
+      (multiple && (candidateIndex === null || submitted.includes(candidateIndex)))
+    )
+      return;
     setBusy('post');
     setFail('');
     try {
@@ -228,7 +306,7 @@ export default function Post() {
           : {}),
       };
       if (lost) {
-        await api('/lost', {
+        const { report } = await api<{ report: { id: string } }>('/lost', {
           analysis,
           itemId: draft?.itemId ?? null,
           lastSeenAt: lastSeen?.at || draft?.at || null,
@@ -240,13 +318,19 @@ export default function Post() {
         });
         lostPhotoDraft.current = null;
         refresh();
-        router.replace('/me');
+        if (multiple && candidateIndex !== null && submitted.length + 1 < candidates.length) {
+          setSubmitted((prev) => [...prev, candidateIndex]);
+          chooseAnother();
+        } else router.replace({ pathname: '/reports', params: { id: report.id, posted: '1' } });
       } else if (owned) {
         await saveDay({
           ...day,
           items: [...day.items, { ...analysis, id: 'it_' + Date.now(), photoUrl: null }],
         });
-        router.replace('/me');
+        if (multiple && candidateIndex !== null && submitted.length + 1 < candidates.length) {
+          setSubmitted((prev) => [...prev, candidateIndex]);
+          chooseAnother();
+        } else router.replace('/me');
       } else {
         const data = await api<{ post: FoundPost }>('/found', {
           analysis,
@@ -255,10 +339,11 @@ export default function Post() {
           heldAtPlaceId: held,
           heldNote: note.trim(),
           foundAt: meta.capturedAt,
-          ...(photo && reviewedPhoto && !analysis.secretDetail && analysis.category !== 'id_card'
+          ...(photo && !multiple && reviewedPhoto && !analysis.secretDetail && analysis.category !== 'id_card'
             ? { imageBase64: photo.imageBase64, mediaType: photo.mediaType }
             : {}),
         });
+        if (multiple && candidateIndex !== null) setSubmitted((prev) => [...prev, candidateIndex]);
         setPublished(data.post);
         refresh();
       }
@@ -293,12 +378,16 @@ export default function Post() {
                       'Eşleşme çıktığında sahibi bilgilendirilecek.',
                       'The owner will be notified when a match appears.',
                     )
-                  : t(
-                      'Kayıp ilanları arka planda taranıyor…',
-                      'Checking lost reports in the background…',
-                    )
+                  : t('Kayıp ilanları arka planda taranıyor…', 'Checking lost reports in the background…')
             }
           />
+          {multiple && submitted.length < candidates.length && (
+            <Action
+              icon="list-outline"
+              label={t('Fotoğraftaki başka bir eşyayı incele', 'Review another item in this photo')}
+              onPress={chooseAnother}
+            />
+          )}
           <Action
             label={t('İlanı aç', 'Open post')}
             onPress={() => router.replace({ pathname: '/item', params: { id: published.id } })}
@@ -309,6 +398,80 @@ export default function Post() {
             onPress={() => router.replace('/board')}
           />
         </Card>
+      </Screen>
+    );
+  if (photo && multiple && candidateIndex === null)
+    return (
+      <Screen key="photo-objects">
+        <Head
+          title={t('Fotoğraftaki eşyalar', 'Items in this photo')}
+          sub={
+            finder
+              ? t(
+                  'Her eşya için ayrı bir buluntu ilanı oluşturabilirsin. Grup fotoğrafı panoda paylaşılmaz.',
+                  'Create a separate found report for each item. The group photo stays off the public board.',
+                )
+              : t(
+                  'Kaydetmek istediğin eşyayı seç. Her eşyanın ayırt edici özellikleri ayrı tutulur.',
+                  'Select the item you want to report or save. Each item keeps its own identifying details.',
+                )
+          }
+        />
+        <TwoCol
+          left={
+            <Card>
+              <Image
+                source={{ uri: photo.preview }}
+                resizeMode="contain"
+                accessibilityLabel={t('İncelenen grup fotoğrafı', 'Group photo under review')}
+                style={{ width: '100%', height: 260, borderRadius: 12, backgroundColor: c.paperDeep }}
+              />
+            </Card>
+          }
+          right={
+            <Stack>
+              {candidates.map((candidate, i) => (
+                <Card key={i}>
+                  <Row wrap>
+                    <Tag tone="pink" label={t(...(cats[candidate.analysis.category] || cats.other))} />
+                    <Txt bold>{candidate.analysis.title}</Txt>
+                  </Row>
+                  <Txt size={14} color={c.inkMuted}>
+                    {candidate.analysis.publicDescription}
+                  </Txt>
+                  {submitted.includes(i) ? (
+                    <Tag
+                      tone="green"
+                      icon="checkmark-circle-outline"
+                      label={finder ? t('Yayınlandı', 'Published') : t('Kaydedildi', 'Saved')}
+                    />
+                  ) : (
+                    <Action
+                      small
+                      tone="light"
+                      label={t('Bu eşyayı incele', 'Review this item')}
+                      onPress={() => openCandidate(i)}
+                    />
+                  )}
+                </Card>
+              ))}
+              <Action
+                small
+                tone="flat"
+                label={
+                  submitted.length
+                    ? t('Tamamla', 'Finish')
+                    : t('Başka fotoğraf seç', 'Choose a different photo')
+                }
+                onPress={
+                  submitted.length
+                    ? () => router.replace(finder ? '/board' : lost ? '/reports' : '/me')
+                    : clearPhoto
+                }
+              />
+            </Stack>
+          }
+        />
       </Screen>
     );
   const locationForm = finder && (
@@ -386,10 +549,7 @@ export default function Post() {
         />
         {!owned && !found && (
           <Txt size={14} color={c.inkMuted}>
-            {t(
-              'Yayınlamak için bulunduğu binayı seç.',
-              'Choose the building where it was found to publish.',
-            )}
+            {t('Yayınlamak için bulunduğu binayı seç.', 'Choose the building where it was found to publish.')}
           </Txt>
         )}
       </Card>
@@ -399,9 +559,7 @@ export default function Post() {
       <Screen key="review">
         <Head
           title={
-            vision
-              ? t('Fotoğraf analizi', 'Photo analysis')
-              : t('Açıklama analizi', 'Description analysis')
+            vision ? t('Fotoğraf analizi', 'Photo analysis') : t('Açıklama analizi', 'Description analysis')
           }
           sub={t(
             'Yayınlamadan önce eşya ve konum bilgilerini kontrol et.',
@@ -423,20 +581,20 @@ export default function Post() {
               reference={lost}
               secret={!!a.secretDetail || !!secret.trim()}
               onEdit={() => setReview(false)}
-              onRetake={() => {
-                setReview(false);
-                setPhoto(null);
-                setA(null);
-                setResult(null);
-                setMeta(emptyMetadata());
-                setFail('');
-                setSecret('');
-                setManual(false);
-              }}
+              onRetake={clearPhoto}
             />
           }
           right={
             <Stack>
+              {multiple && (
+                <Action
+                  small
+                  tone="light"
+                  icon="list-outline"
+                  label={t('Eşya seçimine dön', 'Back to item selection')}
+                  onPress={chooseAnother}
+                />
+              )}
               {fail && <Message text={fail} />}
               {finder && (
                 <Action
@@ -503,10 +661,7 @@ export default function Post() {
           <Stack>
             {(!a || !photo) && (
               <Card>
-                <Section
-                  title={t('Fotoğraf veya açıklama', 'Photo or description')}
-                  icon="camera-outline"
-                />
+                <Section title={t('Fotoğraf veya açıklama', 'Photo or description')} icon="camera-outline" />
                 {photo && (
                   <Image
                     accessibilityLabel={t('Çekilen fotoğraf', 'Captured photo')}
@@ -611,11 +766,7 @@ export default function Post() {
                       : result?.provider || 'AI'
                   }
                 />
-                <Field
-                  label={t('Başlık', 'Title')}
-                  value={a.title}
-                  onChangeText={(v) => edit('title', v)}
-                />
+                <Field label={t('Başlık', 'Title')} value={a.title} onChangeText={(v) => edit('title', v)} />
                 <Txt bold size={14}>
                   {t('Kategori', 'Category')}
                 </Txt>
@@ -774,10 +925,7 @@ export default function Post() {
                   label={
                     a.secretDetail
                       ? t('Özel ayrıntıyı değiştir (isteğe bağlı)', 'Replace private detail (optional)')
-                      : t(
-                          'Sahiplik doğrulaması için özel ayrıntı',
-                          'Private ownership verification detail',
-                        )
+                      : t('Sahiplik doğrulaması için özel ayrıntı', 'Private ownership verification detail')
                   }
                   value={secret}
                   onChangeText={setSecret}

@@ -237,10 +237,14 @@ api.post('/ai/analyze', async (req, res) => {
       'Görsel analizi kullanılamıyor. Formu elle doldurabilirsiniz.',
       'Image analysis unavailable. Fill in the form manually.',
     )
+  if (image && !result.publicPhotoSafe) markUnsafePhoto(image.buf)
+  if (!result.items.length) throw new HttpError(422,'Fotoğrafta bildirilebilecek bir eşya seçilemedi. Eşyayı yakından çekin veya açıklamasını yazın.','No reportable item was identified. Take a closer photo or describe the item.')
+  const candidates = result.items.map(a=>({analysis:a,prediction:prediction(a.category,m.nearestPlaceId,l)}))
   res.json({
-    analysis: result.data,
+    ...candidates[0],
+    candidates,
+    publicPhotoSafe:result.publicPhotoSafe,
     metadata: m,
-    prediction: prediction(result.data.category, m.nearestPlaceId, l),
     provider: result.provider,
     ms: result.ms,
   })

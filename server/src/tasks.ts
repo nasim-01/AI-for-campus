@@ -57,6 +57,7 @@ export async function task<T>(
     system: safety + ' ' + system,
     input,
     image,
+    maxTokens: name === 'analysis' && image ? 5000 : undefined,
     validate: (value): value is T => schema.safeParse(value).success,
   })
   if (!result && revision === db.revision) {
@@ -89,21 +90,47 @@ export async function analyze(
       Object.keys(canonicalExample).every((k) => k in v) &&
       shape.safeParse(v).success,
   )
+  const instructions = `Categories: ${categories.join(', ')}. Use null for unknown nullable fields. Valid condition: new,good,worn,damaged. Value: low,medium,high. Urgency high for IDs, keys, wallets, medication or laptops, otherwise normal. Every public field must omit private identifying marks and personal data. For IDs, mask personal names and ID numbers; never transcribe addresses, barcodes or phone numbers. OCR only privacy-safe labels. Put at most one directly observed non-obvious mark in secretDetail with an open secretQuestion. Use nulls if none. Never guess a private fact. Use brand/model only when supported. Suggested dropoff is null or an official desk ID. Keep enums in English. ${language(lang)}`
+  const context = {
+    text: input.text,
+    hint: input.hint,
+    places: places.map((p) => ({ id: p.id, name: p.name, desk: p.isOfficialDesk })),
+    capture: meta,
+  }
+  if (input.image) {
+    const scene = z.object({ items: z.array(complete), publicPhotoSafe: z.boolean() })
+    const result = await task(
+      'analysis',
+      scene,
+      `Inspect the whole photo for separately claimable personal belongings. Return {"items":[ITEM,...],"publicPhotoSafe":boolean}. Each ITEM has exactly this shape: ${JSON.stringify(canonicalExample)}. List one analysis per distinct foreground belonging in reading order, even if the objects touch or have the same category. Separate a phone from keys or a bottle from a bag. Keep an integrated set together, e.g. earbuds seated in their case or keys joined on one ring. Ignore tables, floors, furniture, people and incidental background clutter. If nothing plausibly reportable is visible, return an empty array. Do not multiply one item into separate entries. Keep each object's visible features, title, colour, OCR and private verification detail exclusively on its own entry. The hint provides context, not evidence for invisible objects. Set publicPhotoSafe true only for a single isolated object with no people, identifying data, private detail or other belongings anywhere in the photo. ${instructions}`,
+      context,
+      input.image,
+    )
+    if (!result) return null
+    const items = result.data.items.map(analysis)
+    return {
+      items,
+      publicPhotoSafe:
+        items.length === 1 &&
+        result.data.publicPhotoSafe &&
+        !items[0].secretDetail &&
+        items[0].category !== 'id_card',
+      provider: result.provider,
+      ms: result.ms,
+    }
+  }
   const result = await task(
     'analysis',
     complete,
-    `Identify the lost or found item from the given ${input.image ? 'image' : 'description'}. Return exactly this object shape: ${JSON.stringify(canonicalExample)}. Categories: ${categories.join(', ')}. Use null for unknown nullable fields. Valid condition: new,good,worn,damaged. Value: low,medium,high. Urgency high for IDs, keys, wallets, medication or laptops, otherwise normal. Every public field must omit private identifying marks and personal data. For IDs, mask every personal name and ID number (E*** Y***); never transcribe an address, barcode or phone. OCR only privacy-safe labels. Describe one visible non-obvious feature privately in secretDetail and ask an open question without revealing it. Do not invent marks or details that the input does not show. If none are available use nulls. Distinguish brand/model only if supported. Suggested dropoff is null or an official desk ID. Keep all enums in English. ${language(lang)}`,
-    {
-      text: input.text,
-      hint: input.hint,
-      places: places.map((p) => ({ id: p.id, name: p.name, desk: p.isOfficialDesk })),
-      capture: meta,
-    },
-    input.image,
+    `Identify the item from its description. Return exactly this object shape: ${JSON.stringify(canonicalExample)}. ${instructions}`,
+    context,
   )
-  if (result) return { ...result, data: analysis(result.data) }
-  if (input.image) return null
-  return { data: inferItem(input.text ?? '', lang), provider: 'fallback', ms: 0 }
+  return {
+    items: [result ? analysis(result.data) : inferItem(input.text ?? '', lang)],
+    publicPhotoSafe: false,
+    provider: result?.provider ?? 'fallback',
+    ms: result?.ms ?? 0,
+  }
 }
 const featureWords =
   /çıkartma|çıkarma|sticker|etiket|çizik|scratch|ezik|dent|yıldız|star|desen|engraving|kazıma|çatlak|crack|band|tabağ|tabak|saucer/i
