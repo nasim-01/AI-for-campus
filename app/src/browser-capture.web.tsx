@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { gpsHelp } from './gps-help'
 import { parse } from 'exifr'
 import type { BrowserCaptureProps, BrowserPhoto } from './browser-capture.types'
 
@@ -68,33 +69,13 @@ async function fileMetadata(file: File): Promise<Metadata> {
   }
   return metadata
 }
-function deviceMetadata(withLocation: boolean): Promise<Metadata> {
-  const data = emptyMetadata()
-  if (!withLocation || !navigator.geolocation) return Promise.resolve(data)
-  return new Promise((resolve) => {
-    // Some browsers keep a geolocation permission prompt open beyond timeout.
-    const timer = setTimeout(() => resolve(data), 4500)
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        clearTimeout(timer)
-        const c = position.coords
-        resolve({
-          ...data,
-          source: 'device_gps',
-          lat: c.latitude,
-          lng: c.longitude,
-          accuracyM: c.accuracy,
-          altitudeM: c.altitude,
-          altitudeAccuracyM: c.altitudeAccuracy,
-          headingDeg: c.heading,
-        })
-      },
-      () => {
-        clearTimeout(timer)
-        resolve(data)
-      },
-      { enableHighAccuracy: true, timeout: 4000, maximumAge: 10000 },
-    )
+function deviceMetadata(): Promise<Metadata> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(({ coords: c, timestamp }) => resolve({
+      ...emptyMetadata(), source: 'device_gps', lat: c.latitude, lng: c.longitude,
+      accuracyM: c.accuracy, altitudeM: c.altitude, altitudeAccuracyM: c.altitudeAccuracy,
+      headingDeg: c.heading, capturedAt: new Date(timestamp).toISOString(),
+    }), reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
   })
 }
 function picture(source: CanvasImageSource, width: number, height: number) {
@@ -139,13 +120,15 @@ const secondary: React.CSSProperties = {
 export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=false }: BrowserCaptureProps) {
   const t = copy[lang]
   const input = useRef<HTMLInputElement>(null)
+  const cameraInput = useRef<HTMLInputElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const tracks = useRef<MediaStream | null>(null)
   const mounted = useRef(false)
   const [active, setActive] = useState(false)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [gps, setGps] = useState(false)
+  const [gps, setGps] = useState<Metadata | null>(null)
+  const [locating, setLocating] = useState(false)
   const [error, setError] = useState('')
   function stop() {
     tracks.current?.getTracks().forEach((track) => track.stop())
@@ -164,7 +147,24 @@ export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=f
       onError?.(message)
     }
   }
+  async function requestLocation() {
+    setError('')
+    if (gps) { setGps(null); return }
+    if (!window.isSecureContext || !navigator.geolocation) { setError(gpsHelp(lang)); return }
+    setLocating(true)
+    try {
+      const point = await deviceMetadata()
+      if (mounted.current) setGps(point)
+    } catch (e) {
+      if (mounted.current) setError(gpsHelp(lang, (e as GeolocationPositionError).code))
+    } finally { if (mounted.current) setLocating(false) }
+  }
   async function start() {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || navigator.maxTouchPoints > 0) {
+      setError('')
+      cameraInput.current?.click()
+      return
+    }
     setError('')
     setBusy(true)
     try {
@@ -196,7 +196,7 @@ export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=f
       const preview = picture(frame, frame.videoWidth, frame.videoHeight)
       stop()
       setActive(false)
-      const metadata = await deviceMetadata(gps)
+      const metadata = { ...(gps || emptyMetadata()), capturedAt: new Date().toISOString() }
       if (mounted.current) onCapture(photo(preview, metadata))
     } catch {
       fail(t.unavailable)
@@ -204,7 +204,7 @@ export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=f
       if (mounted.current) setBusy(false)
     }
   }
-  async function pick(file?: File) {
+  async function pick(file?: File, camera = false) {
     if (!file) return
     if (file.size > 25 * 1024 * 1024) {
       fail(t.large)
@@ -218,7 +218,7 @@ export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=f
       img.src = url
       const [, metadata] = await Promise.all([img.decode(), galleryOnly ? emptyMetadata() : fileMetadata(file)])
       const preview = picture(img, img.naturalWidth, img.naturalHeight)
-      if (mounted.current) onCapture(photo(preview, metadata))
+      if (mounted.current) onCapture(photo(preview, camera && gps ? { ...gps, capturedAt: metadata.capturedAt } : metadata))
     } catch {
       fail(t.invalid)
     } finally {
@@ -265,9 +265,9 @@ export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=f
           </>
         ) : (
           <>
-            {!galleryOnly && <button type="button" style={primary} disabled={busy} onClick={start}>
+            <button type="button" style={primary} disabled={busy || locating} onClick={start}>
               {t.camera}
-            </button>}
+            </button>
             <button
               type="button"
               style={galleryOnly ? primary : secondary}
@@ -279,10 +279,13 @@ export default function BrowserCapture({ lang, onCapture, onError, galleryOnly=f
           </>
         )}
       </div>
-      {!galleryOnly && <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
-        <input type="checkbox" checked={gps} onChange={(e) => setGps(e.target.checked)} />
-        {t.gps}
-      </label>}
+      {!galleryOnly && <button type="button" style={secondary} disabled={locating || busy} onClick={requestLocation}>
+        {locating ? (lang === 'tr' ? 'Konum alınıyor…' : 'Getting location…') : gps
+          ? (lang === 'tr' ? 'Çekim konumu eklendi · kaldır' : 'Capture location added · remove')
+          : (lang === 'tr' ? 'Kamera çekimine konumumu ekle' : 'Add my location to camera capture')}
+      </button>}
+      <input type="file" accept="image/*" capture="environment" ref={cameraInput} hidden
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, true) }} />
       <input
         type="file"
         accept="image/*"

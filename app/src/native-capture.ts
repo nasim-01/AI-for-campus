@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as Picker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import type { CaptureMetadata } from './types';
@@ -8,8 +9,17 @@ export type Photo = {
   metadata: Partial<CaptureMetadata>;
 };
 export async function locate(): Promise<Partial<CaptureMetadata>> {
+  if (Platform.OS === 'web') {
+    if (!window.isSecureContext || !navigator.geolocation) throw Error('unavailable');
+    const p = await new Promise<GeolocationPosition>((ok, fail) =>
+      navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: true, timeout: 15000 }));
+    return { source: 'device_gps', lat: p.coords.latitude, lng: p.coords.longitude,
+      accuracyM: p.coords.accuracy, altitudeM: p.coords.altitude,
+      altitudeAccuracyM: p.coords.altitudeAccuracy, headingDeg: p.coords.heading,
+      capturedAt: new Date(p.timestamp).toISOString() };
+  }
   const permission = await Location.requestForegroundPermissionsAsync();
-  if (permission.status !== 'granted') throw Error('permission');
+  if (permission.status !== 'granted') throw Object.assign(Error('permission'), { code: 1 });
   const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
   const c = p.coords;
   return {
