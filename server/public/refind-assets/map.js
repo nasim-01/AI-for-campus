@@ -1,10 +1,11 @@
+const privateParams = new URLSearchParams(location.hash.slice(1));
 const embed = params.get('embed') === '1';
 const layers = new Set((params.get('layers') ?? 'heat,held,found').split(',').filter(k=>layerNames[k]));
-const focusIds = (params.get('focus') || '').split(',').filter(Boolean);
+const focusIds = (privateParams.get('focus') || params.get('focus') || '').split(',').filter(Boolean);
 const days = Math.max(1,Math.min(365,Number(params.get('days'))||30));
 const mapUser = params.get('user') || params.get('userId') || 'u_elif';
 let trail = [];
-try {const raw=JSON.parse(params.get('trail') || '[]');if(Array.isArray(raw))trail=raw.filter(s=>s && typeof s.placeId==='string').sort((a,b)=>String(a.start).localeCompare(String(b.start)))} catch {}
+try {const raw=JSON.parse(privateParams.get('trail') || params.get('trail') || '[]');if(Array.isArray(raw))trail=raw.filter(s=>s && typeof s.placeId==='string').sort((a,b)=>String(a.start).localeCompare(String(b.start)))} catch {}
 $('brand').innerHTML=brand;
 $('mapTitle').textContent=t('Kampüs haritası','Campus map');
 document.title='Refind · '+$('mapTitle').textContent;
@@ -113,3 +114,4 @@ async function loadMap() {
 }
 updateControls();loadMap();setInterval(loadMap,15000);
 new ResizeObserver(()=>{map.invalidateSize();if(!centered)centerMap()}).observe($('map'));
+
