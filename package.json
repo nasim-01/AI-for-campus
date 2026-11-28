@@ -1,0 +1,16 @@
+{
+  "name": "refind-campus-demo",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "setup": "npm ci --prefix server && npm ci --prefix app",
+    "build": "npm run build --prefix app",
+    "start": "npm start --prefix server",
+    "demo": "npm run build && npm start",
+    "phone": "npm start --prefix app",
+    "phone:usb": "adb reverse tcp:4000 tcp:4000 && adb reverse tcp:8081 tcp:8081 && npm start --prefix app -- --localhost --port 8081",
+    "typecheck": "npm run typecheck --prefix server && npm run typecheck --prefix app",
+    "test:ai": "node --import ./server/node_modules/tsx/dist/loader.mjs --test server/test/ai.test.ts"
+  }
+}

@@ -124,6 +124,7 @@ function noteFailure(p: Provider, err: unknown) {
   return message;
 }
 export async function aiJson<T>(job: AiJob<T>): Promise<{data: T; provider: string; ms: number} | null> {
+  if (process.env.REFIND_OFFLINE === '1') return null;
   const start = Date.now();
   for (const p of providers) {
     if (!p.enabled || !p.apiKey || (job.image && !p.visionModel) || status(p.id).cooldown > Date.now()) continue;
