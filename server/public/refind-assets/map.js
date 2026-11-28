@@ -191,7 +191,12 @@ $('layerControls').addEventListener('click', (e) => {
 function arrangeLabels() {
   const area = $('map').getBoundingClientRect()
   if (!area.width || !area.height) return
-  const occupied = []
+  const occupied = Array.from(
+    document.querySelectorAll(
+      '.rank-box,.leaflet-control-zoom,.leaflet-control-attribution,.map-compass,.map-reset',
+    ),
+    (el) => el.getBoundingClientRect(),
+  )
   for (const el of [...$('map').querySelectorAll('.place-label')].reverse()) {
     const r = el.getBoundingClientRect()
     const outside =
@@ -437,19 +442,27 @@ function draw() {
         content,
         visits.length === 1,
       )
-      if (routeOnly)
+      if (routeOnly) {
+        const direction =
+          {
+            eng: 'left',
+            yemekhane: 'top',
+            'library-study': 'right',
+            library: 'right',
+          }[latest.p.id] || 'bottom'
+        const gap = visits.length > 1 ? 18 : 15
         marker.bindTooltip(escapeHTML(placeName(latest.p)), {
           permanent: true,
           className: 'place-label',
-          direction:
-            {
-              eng: 'left',
-              yemekhane: 'top',
-              'library-study': 'right',
-              library: 'right',
-              sports: 'bottom',
-            }[latest.p.id] || 'bottom',
+          direction,
+          offset: {
+            left: [-gap, 0],
+            right: [gap, 0],
+            top: [0, -gap],
+            bottom: [0, gap],
+          }[direction],
         })
+      }
     }
   }
   focusIds.forEach((id, i) => {
