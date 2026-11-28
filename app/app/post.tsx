@@ -19,6 +19,7 @@ import {
   Txt,
 } from '../src/ui';
 import BrowserCapture from '../src/browser-capture';
+import { PhotoReview } from '../src/photo-review';
 import { pickPhoto, type Photo } from '../src/native-capture';
 import { PlacePicker } from '../src/place-picker';
 import { AnalysisPanel, Forecast, MetadataPanel } from '../src/item-views';
@@ -66,6 +67,10 @@ export default function Post() {
     [busy, setBusy] = useState(''),
     [fail, setFail] = useState(''),
     [manual, setManual] = useState(false),
+    [reviewedPhoto, setReviewedPhoto] = useState(false),
+    [review, setReview] = useState(false),
+    [vision, setVision] = useState(false),
+    [showLocation, setShowLocation] = useState(false),
     [extra, setExtra] = useState(false),
     [secret, setSecret] = useState(''),
     [published, setPublished] = useState<FoundPost | null>(null),
@@ -86,33 +91,37 @@ export default function Post() {
     setNote('');
     setMeta(emptyMetadata());
     setManual(false);
+    setReviewedPhoto(false);
+    setReview(false);
+    setVision(false);
+    setShowLocation(false);
   }, [user.id, owned]);
   useEffect(() => {
     if (!published) return;
     let live = true;
-    let interval: ReturnType<typeof setInterval>;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
     setDone(false);
     setOwners(0);
     async function poll() {
       try {
-        const res = await api<Match[]>('/matches?foundId=' + published!.id);
-        const notified = res.filter((m) => m.status === 'notified' || m.status === 'confirmed');
-        if (live && notified.length) {
+        const matches = await api<Match[]>('/matches?foundId=' + published!.id);
+        if (!live) return;
+        const notified = matches.filter((m) => m.status === 'notified' || m.status === 'confirmed');
+        if (notified.length) {
           setOwners(notified.length);
           setDone(true);
-          clearInterval(interval);
+          return;
         }
       } catch {}
+      if (live) pollTimer = setTimeout(poll, 2500);
     }
     void poll();
-    interval = setInterval(poll, 1500);
     const timeout = setTimeout(() => {
-      clearInterval(interval);
       if (live) setDone(true);
     }, 11000);
     return () => {
       live = false;
-      clearInterval(interval);
+      clearTimeout(pollTimer);
       clearTimeout(timeout);
     };
   }, [published, api]);
@@ -122,6 +131,10 @@ export default function Post() {
     setA(null);
     setResult(null);
     setManual(false);
+    setReviewedPhoto(false);
+    setReview(false);
+    setVision(false);
+    setShowLocation(false);
     setFail('');
   }
   async function choose(camera: boolean) {
@@ -171,6 +184,10 @@ export default function Post() {
         : { text: hint.trim() };
       const res = await api<Result>('/ai/analyze', { ...b, metadata: captureMeta() });
       merge(res);
+      setVision(!!usePhoto);
+      setReview(!!photo);
+      setShowLocation(!owned && !found && !res.metadata.nearestPlaceId);
+      setReviewedPhoto(!!usePhoto && !res.analysis.secretDetail && res.analysis.category !== 'id_card');
     } catch (e) {
       if (photo && !useText && String(e).includes('503')) {
         setManual(true);
@@ -219,6 +236,9 @@ export default function Post() {
           heldAtPlaceId: held,
           heldNote: note.trim(),
           foundAt: meta.capturedAt,
+          ...(photo && reviewedPhoto && !analysis.secretDetail && analysis.category !== 'id_card'
+            ? { imageBase64: photo.imageBase64, mediaType: photo.mediaType }
+            : {}),
         });
         setPublished(data.post);
         refresh();
@@ -272,10 +292,164 @@ export default function Post() {
         </Card>
       </Screen>
     );
+  const locationForm = !owned && (
+    <Card>
+      <Section title={t('Buluntu konumu', 'Found location')} icon="location-outline" />
+      <PlacePicker
+        label={t('Bulunduğu bina', 'Building where found')}
+        value={found}
+        onChange={(v) => {
+          setFound(v);
+          setFloor('');
+        }}
+      />
+      <Stack gap={6}>
+        <Txt bold size={14}>
+          {t('Kat', 'Floor')}
+        </Txt>
+        <Row wrap>
+          <Chip
+            label={t('Bilinmiyor', 'Unknown')}
+            active={floor === ''}
+            onPress={() => {
+              setFloor('');
+              setMeta((v) => ({ ...v, floorEstimate: null }));
+            }}
+          />
+          {Array.from({ length: places.find((p) => p.id === found)?.floors || 1 }, (_, i) => (
+            <Chip
+              key={i}
+              label={floorLabel(i, settings.lang)}
+              active={floor === String(i)}
+              onPress={() => setFloor(String(i))}
+            />
+          ))}
+        </Row>
+      </Stack>
+      <Field
+        label={t('Derslik / oda (isteğe bağlı)', 'Classroom / room (optional)')}
+        placeholder={t('Ör. B-204', 'e.g. B-204')}
+        value={room}
+        onChangeText={setRoom}
+      />
+      <PlacePicker
+        label={t('Emanet noktası', 'Held at')}
+        value={held}
+        onChange={setHeld}
+        options={places
+          .filter((p) => p.isDropoff)
+          .sort((a, b) => Number(b.isOfficialDesk) - Number(a.isOfficialDesk))}
+      />
+      <Field
+        label={t('Teslim notu', 'Pickup note')}
+        value={note}
+        onChangeText={setNote}
+        placeholder={t('Ör. giriş katı danışması', 'e.g. ground-floor reception')}
+      />
+    </Card>
+  );
+  const saveAction = a && (
+    <Card>
+      <Action
+        icon={owned ? 'bookmark-outline' : 'checkmark-circle-outline'}
+        label={
+          owned
+            ? t('Özel listeme kaydet', 'Save to my private list')
+            : t('Buluntu ilanını yayınla', 'Publish found item')
+        }
+        busy={busy === 'post'}
+        disabled={!!busy || !a.title.trim() || (!owned && (!found || !held))}
+        onPress={submit}
+      />
+      {!owned && !found && (
+        <Txt size={14} color={c.inkMuted}>
+          {t(
+            'Yayınlamak için bulunduğu binayı seç.',
+            'Choose the building where it was found to publish.',
+          )}
+        </Txt>
+      )}
+    </Card>
+  );
+  if (review && a && photo && result)
+    return (
+      <Screen key="review">
+        <Head
+          title={
+            vision
+              ? t('Fotoğraf analizi', 'Photo analysis')
+              : t('Açıklama analizi', 'Description analysis')
+          }
+          sub={t(
+            'Yayınlamadan önce eşya ve konum bilgilerini kontrol et.',
+            'Review the item and location details before publishing.',
+          )}
+        />
+        <TwoCol
+          ratio={1.75}
+          left={
+            <PhotoReview
+              photo={photo.preview}
+              a={a}
+              meta={captureMeta()}
+              vision={vision}
+              provider={result.provider}
+              ms={result.ms}
+              found={found}
+              held={owned ? '' : held}
+              secret={!!a.secretDetail || !!secret.trim()}
+              onEdit={() => setReview(false)}
+              onRetake={() => {
+                setReview(false);
+                setPhoto(null);
+                setA(null);
+                setResult(null);
+                setMeta(emptyMetadata());
+                setFail('');
+                setSecret('');
+                setManual(false);
+              }}
+            />
+          }
+          right={
+            <Stack>
+              {fail && <Message text={fail} />}
+              {!owned && (
+                <Action
+                  small
+                  tone="light"
+                  icon="locate-outline"
+                  style={{ alignSelf: 'flex-start' }}
+                  label={
+                    showLocation
+                      ? t('Konum düzenleyiciyi kapat', 'Hide location editor')
+                      : t('Konum ve emanet noktasını düzenle', 'Edit location and pickup desk')
+                  }
+                  onPress={() => setShowLocation(!showLocation)}
+                />
+              )}
+              {showLocation && locationForm}
+              {saveAction}
+              {!owned && <Forecast p={result.prediction} />}
+            </Stack>
+          }
+        />
+      </Screen>
+    );
   const isPhoto = !!photo && !manual;
   return (
-    <Screen>
+    <Screen key="editor">
       <Head
+        action={
+          a && photo ? (
+            <Action
+              small
+              tone="light"
+              label={t('Özete dön', 'Back to review')}
+              onPress={() => setReview(true)}
+            />
+          ) : null
+        }
         title={owned ? t('Eşyamı kaydet', 'Add my item') : t('Bir eşya buldum', 'I found something')}
         sub={
           owned
@@ -292,89 +466,96 @@ export default function Post() {
       <TwoCol
         left={
           <Stack>
-            <Card>
-              <Section
-                title={t('Fotoğraf veya açıklama', 'Photo or description')}
-                icon="camera-outline"
-              />
-              {photo && (
-                <Image
-                  accessibilityLabel={t('Çekilen fotoğraf', 'Captured photo')}
-                  source={{ uri: photo.preview }}
-                  resizeMode="contain"
-                  style={{ height: 210, width: '100%', backgroundColor: c.paperDeep, borderRadius: 12 }}
+            {(!a || !photo) && (
+              <Card>
+                <Section
+                  title={t('Fotoğraf veya açıklama', 'Photo or description')}
+                  icon="camera-outline"
                 />
-              )}
-              {Platform.OS === 'web' ? (
-                <BrowserCapture lang={settings.lang} onCapture={receive} />
-              ) : (
-                <Stack>
-                  <Row wrap>
-                    <Action
-                      icon="camera-outline"
-                      label={t('Fotoğraf çek', 'Take photo')}
-                      onPress={() => choose(true)}
-                      disabled={!!busy}
-                    />
-                    <Action
-                      tone="light"
-                      icon="images-outline"
-                      label={t('Galeriden seç', 'Choose photo')}
-                      onPress={() => choose(false)}
-                      disabled={!!busy}
-                    />
-                  </Row>
-                  <Row>
-                    <Switch
-                      accessibilityLabel={t('Çekim konumu', 'Capture location')}
-                      value={gps}
-                      onValueChange={setGps}
-                    />
-                    <Txt size={14}>{t('Çekim konumunu ekle', 'Include capture location')}</Txt>
-                  </Row>
-                </Stack>
-              )}
-              <Field
-                label={t('Eşya açıklaması', 'Item description')}
-                multiline
-                placeholder={t(
-                  'Örneğin beyaz bir AirPods Pro kutusu, menteşesinde küçük çizik',
-                  'For example, a white AirPods Pro case with a scratch near the hinge',
+                {photo && (
+                  <Image
+                    accessibilityLabel={t('Çekilen fotoğraf', 'Captured photo')}
+                    source={{ uri: photo.preview }}
+                    resizeMode="contain"
+                    style={{
+                      height: 210,
+                      width: '100%',
+                      backgroundColor: c.paperDeep,
+                      borderRadius: 12,
+                    }}
+                  />
                 )}
-                value={hint}
-                onChangeText={setHint}
-              />
-              <Action
-                icon="scan-outline"
-                label={
-                  busy === 'analyze'
-                    ? t('Analiz ediliyor…', 'Analyzing…')
-                    : isPhoto
-                      ? t('Fotoğrafı analiz et', 'Analyze photo')
-                      : t('Açıklamayı analiz et', 'Analyze description')
-                }
-                disabled={!!busy || (!isPhoto && !hint.trim())}
-                busy={busy === 'analyze'}
-                onPress={() => analyze(!isPhoto)}
-              />
-              {photo && hint.trim() && !manual && (
-                <Action
-                  small
-                  tone="flat"
-                  label={t('Yalnız açıklamayı analiz et', 'Analyze description only')}
-                  onPress={() => analyze(true)}
-                  disabled={!!busy}
-                />
-              )}
-              {photo && (
-                <Txt size={12} color={c.inkMuted}>
-                  {t(
-                    'Özgün fotoğraf doğrulama ayrıntıları içerebilir. Panoda yalnızca güvenli açıklama gösterilir.',
-                    'The original photo may contain private verification details. The board displays the public description.',
+                {Platform.OS === 'web' ? (
+                  <BrowserCapture lang={settings.lang} onCapture={receive} />
+                ) : (
+                  <Stack>
+                    <Row wrap>
+                      <Action
+                        icon="camera-outline"
+                        label={t('Fotoğraf çek', 'Take photo')}
+                        onPress={() => choose(true)}
+                        disabled={!!busy}
+                      />
+                      <Action
+                        tone="light"
+                        icon="images-outline"
+                        label={t('Galeriden seç', 'Choose photo')}
+                        onPress={() => choose(false)}
+                        disabled={!!busy}
+                      />
+                    </Row>
+                    <Row>
+                      <Switch
+                        accessibilityLabel={t('Çekim konumu', 'Capture location')}
+                        value={gps}
+                        onValueChange={setGps}
+                      />
+                      <Txt size={14}>{t('Çekim konumunu ekle', 'Include capture location')}</Txt>
+                    </Row>
+                  </Stack>
+                )}
+                <Field
+                  label={t('Eşya açıklaması', 'Item description')}
+                  multiline
+                  placeholder={t(
+                    'Örneğin beyaz bir AirPods Pro kutusu, menteşesinde küçük çizik',
+                    'For example, a white AirPods Pro case with a scratch near the hinge',
                   )}
-                </Txt>
-              )}
-            </Card>
+                  value={hint}
+                  onChangeText={setHint}
+                />
+                <Action
+                  icon="scan-outline"
+                  label={
+                    busy === 'analyze'
+                      ? t('Analiz ediliyor…', 'Analyzing…')
+                      : isPhoto
+                        ? t('Fotoğrafı analiz et', 'Analyze photo')
+                        : t('Açıklamayı analiz et', 'Analyze description')
+                  }
+                  disabled={!!busy || (!isPhoto && !hint.trim())}
+                  busy={busy === 'analyze'}
+                  onPress={() => analyze(!isPhoto)}
+                />
+                {photo && hint.trim() && !manual && (
+                  <Action
+                    small
+                    tone="flat"
+                    label={t('Yalnız açıklamayı analiz et', 'Analyze description only')}
+                    onPress={() => analyze(true)}
+                    disabled={!!busy}
+                  />
+                )}
+                {photo && (
+                  <Txt size={12} color={c.inkMuted}>
+                    {t(
+                      'Kimlik ve özel doğrulama ayrıntısı içeren fotoğraflar panoda gösterilmez.',
+                      'ID photos and images with private verification details are withheld from the board.',
+                    )}
+                  </Txt>
+                )}
+              </Card>
+            )}
             {a && (
               <Card>
                 <Section title={t('Analizi düzenle', 'Edit analysis')} icon="create-outline" />
@@ -567,86 +748,9 @@ export default function Post() {
         }
         right={
           <Stack>
-            {!owned && (
-              <Card>
-                <Section title={t('Buluntu konumu', 'Found location')} icon="location-outline" />
-                <PlacePicker
-                  label={t('Bulunduğu bina', 'Building where found')}
-                  value={found}
-                  onChange={(v) => {
-                    setFound(v);
-                    setFloor('');
-                  }}
-                />
-                <Stack gap={6}>
-                  <Txt bold size={14}>
-                    {t('Kat', 'Floor')}
-                  </Txt>
-                  <Row wrap>
-                    <Chip
-                      label={t('Bilinmiyor', 'Unknown')}
-                      active={floor === ''}
-                      onPress={() => {
-                        setFloor('');
-                        setMeta((v) => ({ ...v, floorEstimate: null }));
-                      }}
-                    />
-                    {Array.from({ length: places.find((p) => p.id === found)?.floors || 1 }, (_, i) => (
-                      <Chip
-                        key={i}
-                        label={floorLabel(i, settings.lang)}
-                        active={floor === String(i)}
-                        onPress={() => setFloor(String(i))}
-                      />
-                    ))}
-                  </Row>
-                </Stack>
-                <Field
-                  label={t('Derslik / oda (isteğe bağlı)', 'Classroom / room (optional)')}
-                  placeholder={t('Ör. B-204', 'e.g. B-204')}
-                  value={room}
-                  onChangeText={setRoom}
-                />
-                <PlacePicker
-                  label={t('Emanet noktası', 'Held at')}
-                  value={held}
-                  onChange={setHeld}
-                  options={places
-                    .filter((p) => p.isDropoff)
-                    .sort((a, b) => Number(b.isOfficialDesk) - Number(a.isOfficialDesk))}
-                />
-                <Field
-                  label={t('Teslim notu', 'Pickup note')}
-                  value={note}
-                  onChangeText={setNote}
-                  placeholder={t('Ör. giriş katı danışması', 'e.g. ground-floor reception')}
-                />
-              </Card>
-            )}
+            {locationForm}
             {fail && <Message text={fail} />}
-            {a && (
-              <Card>
-                <Action
-                  icon={owned ? 'bookmark-outline' : 'checkmark-circle-outline'}
-                  label={
-                    owned
-                      ? t('Özel listeme kaydet', 'Save to my private list')
-                      : t('Buluntu ilanını yayınla', 'Publish found item')
-                  }
-                  busy={busy === 'post'}
-                  disabled={!!busy || !a.title.trim() || (!owned && (!found || !held))}
-                  onPress={submit}
-                />
-                {!owned && !found && (
-                  <Txt size={14} color={c.inkMuted}>
-                    {t(
-                      'Yayınlamak için bulunduğu binayı seç.',
-                      'Choose the building where it was found to publish.',
-                    )}
-                  </Txt>
-                )}
-              </Card>
-            )}
+            {saveAction}
             {result && (
               <>
                 <MetadataPanel data={captureMeta()} />

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, ScrollView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useApp } from '../src/context';
 import {
@@ -35,6 +35,8 @@ export default function Ask() {
     [fail, setFail] = useState(''),
     [slow, setSlow] = useState(false);
   const run = useRef(0);
+  const scroll = useRef<ScrollView>(null);
+  const nextScroll = useRef<number | null>(null);
   useEffect(() => {
     setInput(params.q || '');
   }, [params.q]);
@@ -63,6 +65,7 @@ export default function Ask() {
     if (!message || busy) return;
     const token = ++run.current,
       id = Date.now();
+    nextScroll.current = id;
     setTurns((old) => [...old, { id, text: message }]);
     setInput('');
     setBusy(true);
@@ -121,7 +124,7 @@ export default function Ask() {
     setFail('');
   }
   return (
-    <Screen>
+    <Screen scrollRef={scroll}>
       <Head
         title={t('Refind’e sor', 'Ask Refind')}
         sub={t(
@@ -162,7 +165,19 @@ export default function Ask() {
         </Card>
       )}
       {turns.map((turn) => (
-        <Stack key={turn.id} gap={13}>
+        <View
+          key={turn.id}
+          style={{ gap: 13 }}
+          onLayout={(event) => {
+            if (nextScroll.current === turn.id) {
+              nextScroll.current = null;
+              scroll.current?.scrollTo({
+                y: Math.max(0, event.nativeEvent.layout.y - 12),
+                animated: false,
+              });
+            }
+          }}
+        >
           <View
             style={{
               alignSelf: 'flex-end',
@@ -259,10 +274,10 @@ export default function Ask() {
                     busy={posting === turn.id}
                     onPost={(override) => post(turn, override)}
                   />
-                ))}{' '}
+                ))}
             </Stack>
           )}
-        </Stack>
+        </View>
       ))}
       {busy && (
         <Message

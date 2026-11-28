@@ -66,7 +66,7 @@ export default function Trail() {
     setFailure(false);
     setLoading(true);
     try {
-      const data = await loadDay();
+      const data = play && storedDay.trail.length ? storedDay : await loadDay();
       if (play && data.trail.length) {
         ref.current = data;
         setStep(0);

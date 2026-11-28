@@ -25,7 +25,7 @@ export default function Inbox() {
             'Match and pickup updates for your items will appear here.',
           )}
         />
-      )}{' '}
+      )}
       {notes.map((n) => (
         <Card key={n.id}>
           <Row style={{ justifyContent: 'space-between' }}>

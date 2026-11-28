@@ -111,6 +111,7 @@ function Shell() {
             <Pressable
               key={p}
               accessibilityRole="button"
+              accessibilityLabel={label}
               accessibilityState={{ selected: active }}
               onPress={() => go(p)}
               style={({ pressed }) =>
@@ -267,7 +268,7 @@ function Shell() {
             </Pressable>
           )}
           <View style={{ flex: 1, minHeight: 0 }}>
-            <Slot />
+            <Slot key={settings.user} />
           </View>
           {!wide && nav(true)}
         </View>

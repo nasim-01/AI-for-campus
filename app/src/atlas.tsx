@@ -2,12 +2,12 @@ import React from 'react';
 import Svg, { Circle, Path, Rect, G, Text as SText, Defs, Pattern, Line } from 'react-native-svg';
 import { useApp } from './context';
 const stops: Record<string, [number, number]> = {
-  'main-gate': [70, 168],
+  'main-gate': [103, 152],
   eng: [199, 81],
   library: [261, 101],
   'library-study': [296, 113],
   yemekhane: [379, 137],
-  sports: [483, 83],
+  sports: [462, 83],
 };
 const streets = [
   'M-30 142Q100 165 174 112T333 99L620 9',
@@ -117,11 +117,11 @@ export function Atlas({ ids }: { ids: string[] }) {
         );
       })}
       {[
-        [70, 185, t('Ana giriş', 'Main gate')],
+        [103, 168, t('Ana giriş', 'Main gate')],
         [198, 40, t('Mühendislik', 'Engineering')],
         [270, 94, t('Kütüphane', 'Library')],
         [375, 155, t('Yemekhane', 'Dining hall')],
-        [485, 112, t('Spor salonu', 'Sports hall')],
+        [458, 105, t('Spor salonu', 'Sports hall')],
       ].map(([x, y, s]) => (
         <SText
           key={s}

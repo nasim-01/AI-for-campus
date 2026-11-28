@@ -21,13 +21,22 @@ export async function request<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(base + '/api' + path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'Content-Type': 'application/json', 'Accept-Language': lang, 'x-user-id': user },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(String(response.status));
-  return response.json();
+  const controller = new AbortController();
+  const aiRequest =
+    path === '/assist' || path === '/ai/analyze' || (path === '/claims' && body !== undefined);
+  const timer = setTimeout(() => controller.abort(), aiRequest ? 100000 : 20000);
+  try {
+    const response = await fetch(base + '/api' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': lang, 'x-user-id': user },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(String(response.status));
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 export function clock(value: string, lang: Language = 'tr') {
   if (!value) return '—';

@@ -1,1 +1,31 @@
-{"expo":{"name":"Refind","slug":"refind-campus","scheme":"refind","version":"1.0.0","orientation":"default","userInterfaceStyle":"light","plugins":["expo-router",["expo-image-picker",{"photosPermission":"Choose a photo to identify your item.","cameraPermission":"Photograph an item found on campus.","microphonePermission":false}],["expo-location",{"locationWhenInUsePermission":"Attach the nearest campus building to your photo or record your private trail."}]],"web":{"bundler":"metro","output":"single"}}}
+{
+  "expo": {
+    "name": "Refind",
+    "slug": "refind-campus",
+    "scheme": "refind",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Eşyanı tanımlamak için bir fotoğraf seç.",
+          "cameraPermission": "Kampüste bulduğun eşyanın fotoğrafını çek.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Çekime en yakın binayı eklemek veya özel rotanı kaydetmek için konumuna erişilir."
+        }
+      ]
+    ],
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}

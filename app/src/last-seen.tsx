@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from './context';
 import { Action, Card, Chip, Field, Message, Row, Stack, Txt } from './ui';
 import { PlacePicker } from './place-picker';
-import { floorLabel } from './data';
+import { floorLabel, clock } from './data';
 export type LastSeen = { placeId: string; floor: number | null; room: string; at: string | null };
 export function LastSeenForm({
   onPost,
@@ -21,6 +21,14 @@ export function LastSeenForm({
     [time, setTime] = useState(''),
     [day, setDay] = useState(0),
     [invalid, setInvalid] = useState(false);
+  function relative(minutes: number) {
+    const localNow = new Date(Date.now() + 3 * 3600000);
+    const timestamp = new Date(Date.now() - minutes * 60000);
+    const localDay = new Date(timestamp.getTime() + 3 * 3600000);
+    setDay(localNow.toISOString().slice(0, 10) === localDay.toISOString().slice(0, 10) ? 0 : 1);
+    setTime(clock(timestamp.toISOString(), settings.lang));
+    setInvalid(false);
+  }
   function publish() {
     if (!edit) {
       onPost();
@@ -100,6 +108,11 @@ export function LastSeenForm({
             value={time}
             onChangeText={setTime}
           />
+          <Row wrap>
+            <Chip label={t('Az önce', 'Just now')} onPress={() => relative(0)} />
+            <Chip label={t('15 dakika önce', '15 minutes ago')} onPress={() => relative(15)} />
+            <Chip label={t('1 saat önce', '1 hour ago')} onPress={() => relative(60)} />
+          </Row>
           {invalid && (
             <Message
               text={t('Saati 24 saat biçiminde gir, ör. 11:30.', 'Enter a 24-hour time, e.g. 11:30.')}

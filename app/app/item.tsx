@@ -227,7 +227,7 @@ export default function Item() {
         }
         right={
           <Stack>
-            {post.metadata && <MetadataPanel data={post.metadata} />}{' '}
+            {post.metadata && <MetadataPanel data={post.metadata} />}
             {post.prediction && <Forecast p={post.prediction} />}
           </Stack>
         }

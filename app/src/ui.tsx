@@ -338,10 +338,17 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
     </Stack>
   );
 }
-export function Screen({ children }: { children: ReactNode }) {
+export function Screen({
+  children,
+  scrollRef,
+}: {
+  children: ReactNode;
+  scrollRef?: React.Ref<ScrollView>;
+}) {
   const wide = useWindowDimensions().width >= 980;
   return (
     <ScrollView
+      ref={scrollRef}
       keyboardShouldPersistTaps="handled"
       style={{ flex: 1 }}
       contentContainerStyle={{
