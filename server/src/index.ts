@@ -41,6 +41,7 @@ const app = express(),
   api = express.Router()
 const uploads = path.resolve(process.env.REFIND_UPLOAD_DIR ?? path.join(root, 'uploads'))
 fs.mkdirSync(uploads, { recursive: true })
+const referencePhotos = new Map<string, { filename: string; mediaType: string }>()
 const webDist = path.resolve(root, '../app/dist')
 const assets = path.join(root, 'public')
 app.disable('x-powered-by')
@@ -98,6 +99,8 @@ const foundBody = z.object({
 })
 const lostBody = z.object({
   analysis: analysisSchema,
+  imageBase64: uploaded.nullish(),
+  mediaType: z.string().optional(),
   itemId: short.nullish(),
   lastSeenAt: date.nullish(),
   lastSeenPlaceId: placeId.nullish(),
@@ -141,8 +144,9 @@ function saveImage(
 function resetAll() {
   resetEngine()
   reset()
+  referencePhotos.clear()
   for (const file of fs.readdirSync(uploads, { withFileTypes: true })) {
-    if (file.isFile() && /^f_[\da-f-]{36}\.(?:jpg|png|webp)$/.test(file.name))
+    if (file.isFile() && /^[fl]_[\da-f-]{36}\.(?:jpg|png|webp)$/.test(file.name))
       fs.unlinkSync(path.join(uploads, file.name))
   }
 }
@@ -153,7 +157,7 @@ api.use((_req, res, next) => {
   next()
 })
 api.get('/health', (_req, res) => res.json({ ok: true, providers: providerStatus() }))
-api.get('/places', (req, res) => res.json(localized(places, locale(req))))
+api.get('/places', (req, res) => res.json(places.map((p) => ({ ...p, short: pname(p.id, locale(req)) }))))
 api.get('/users', (_req, res) => res.json(db.users))
 api.get('/demo/personal/:userId', (req, res) => {
   if (caller(req).id !== req.params.userId)
@@ -275,6 +279,18 @@ api.get('/lost', (req, res) => {
     ),
   )
 })
+api.get('/lost/:id/reference', (req, res) => {
+  const owner = caller(req)
+  if (!req.get('x-user-id'))
+    throw new HttpError(403, 'Eşya sahibinin hesabı gerekli.', 'An explicit owner identity is required.')
+  const report = db.lost.find((l) => !l.synthetic && l.id === req.params.id && l.ownerId === owner.id)
+  const photo = report && referencePhotos.get(report.id)
+  if (!photo) throw new HttpError(404, 'Referans fotoğrafı bulunamadı.', 'Reference photo not found.')
+  res.json({
+    imageBase64: fs.readFileSync(path.join(uploads, photo.filename)).toString('base64'),
+    mediaType: photo.mediaType,
+  })
+})
 api.post('/lost', (req, res) => {
   const u = caller(req),
     lang = locale(req),
@@ -288,10 +304,19 @@ api.post('/lost', (req, res) => {
     lastSeenPlaceId: b.lastSeenPlaceId ?? null,
     lastSeenFloor: b.lastSeenFloor ?? null,
     lastSeenRoom: b.lastSeenRoom || null,
+    hasReferencePhoto: false,
     likelyPlaceIds: [...new Set(b.likelyPlaceIds)],
     status: 'open',
     createdAt: now(),
     resolvedAt: null,
+  }
+  // A reference may be months old. Its capture time and location are not last-seen evidence.
+  if (b.imageBase64 != null) {
+    const image = readImage(b.imageBase64, b.mediaType)
+    const filename = l.id + '.' + image.ext
+    fs.writeFileSync(path.join(uploads, filename), image.buf, { flag: 'wx', mode: 0o600 })
+    referencePhotos.set(l.id, { filename, mediaType: image.mime })
+    l.hasReferencePhoto = true
   }
   db.lost.unshift(l)
   enqueue('lost', l.id, lang)
@@ -418,6 +443,10 @@ app.get('/admin', (_req, res) => res.sendFile(path.join(assets, 'admin.html')))
 app.get('/map', (_req, res) => res.sendFile(path.join(assets, 'map.html')))
 app.use(
   '/uploads',
+  (req, res, next) => {
+    if (db.found.some((item) => item.photoUrl === '/uploads' + req.path)) return next()
+    res.sendStatus(404)
+  },
   express.static(uploads, {
     index: false,
     fallthrough: false,

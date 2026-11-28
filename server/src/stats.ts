@@ -10,14 +10,11 @@ import {
   type InternalLost,
 } from './data'
 import { categoryNames, localized, trText, type Lang } from './i18n'
-import { rng } from './history'
+import { campusDay, campusInstant, campusWall, shiftDay } from './campus-time'
 import type { Category, Stats, Prediction, FoundPost, MapPoint } from './types'
 const DAY = 864e5
 const start = (days: number) => {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  d.setDate(d.getDate() - days + 1)
-  return d.getTime()
+  return Date.parse(campusInstant(shiftDay(campusDay(Date.now()), 1 - days), '00:00'))
 }
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
 function median(rows: InternalLost[]) {
@@ -29,8 +26,7 @@ function median(rows: InternalLost[]) {
   const m = Math.floor(xs.length / 2)
   return Math.round((xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2) * 10) / 10
 }
-const dayKey = (d: Date) =>
-  [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+const dayKey = campusDay
 export function stats(days: number, lang: Lang): Stats {
   const t = start(days),
     lost = db.lost.filter((r) => Date.parse(r.createdAt) >= t),
@@ -57,16 +53,18 @@ export function stats(days: number, lang: Lang): Stats {
   }))
   const byHour = Array<number>(24).fill(0),
     byWeekday = Array<number>(7).fill(0)
-  const daily = Array.from({ length: Math.min(days, 30) }, (_, i) => {
-    const d = new Date()
-    d.setDate(d.getDate() - Math.min(days, 30) + 1 + i)
-    return { date: dayKey(d), lost: 0, found: 0, returned: 0 }
-  })
+  const today = campusDay(Date.now())
+  const daily = Array.from({ length: Math.min(days, 30) }, (_, i) => ({
+    date: shiftDay(today, 1 - Math.min(days, 30) + i),
+    lost: 0,
+    found: 0,
+    returned: 0,
+  }))
   const dates = new Map(daily.map((d) => [d.date, d]))
   for (const l of lost) {
-    const d = new Date(l.lastSeenAt ?? l.createdAt)
-    byHour[d.getHours()]++
-    byWeekday[(d.getDay() + 6) % 7]++
+    const d = campusWall(Date.parse(l.lastSeenAt ?? l.createdAt))
+    byHour[d.getUTCHours()]++
+    byWeekday[(d.getUTCDay() + 6) % 7]++
     const day = dates.get(dayKey(new Date(l.createdAt)))
     if (day) day.lost++
   }
@@ -159,12 +157,9 @@ export function mapPoints(days: number, layers: string[], focus: string[], lang:
   ) {
     const p = place(placeId)
     if (!p) return
-    const hash = Array.from(id).reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 17),
-      r = rng(hash),
-      j = kind === 'lost' || kind === 'found'
     points.push({
-      lat: p.lat + (j ? ((r() - 0.5) * 30) / 111320 : 0),
-      lng: p.lng + (j ? ((r() - 0.5) * 30) / (111320 * Math.cos((p.lat * Math.PI) / 180)) : 0),
+      lat: p.lat,
+      lng: p.lng,
       kind,
       placeId,
       id,

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,6 +21,8 @@ test(
     const port = socket.address().port
     await new Promise((resolve) => socket.close(resolve))
     const uploads = await mkdtemp(path.join(os.tmpdir(), 'refind-rehearsal-'))
+    const priorUpload = 'f_9ade23fb-7154-4daf-86f2-cdd2f38c57fe.png'
+    await writeFile(path.join(uploads, priorUpload), 'previous demo')
     const server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
       cwd: fileURLToPath(new URL('../', import.meta.url)),
       env: { ...process.env, PORT: String(port), REFIND_OFFLINE: '1', REFIND_UPLOAD_DIR: uploads },
@@ -69,6 +71,8 @@ test(
         break
       await delay(100)
     }
+    const orphan = await fetch('http://127.0.0.1:' + port + '/uploads/' + priorUpload)
+    assert.equal(orphan.status, 404, 'Only photos attached to active demo records are served')
     const before = (await api('/stats', desk)).kpis
     assert.ok(before.foundTotal > 50, 'Seeded campus history feeds the dashboard')
     const trail = await api('/demo/personal/' + owner)
@@ -90,18 +94,45 @@ test(
       keywords: ['mavi', 'çelik', 'matara'],
       features: ['metal sap'],
     }
+    const referencePng =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT1AAAAAASUVORK5CYII='
+    const lastSeenAt = new Date(Date.now() - 900000).toISOString()
     const { report } = await api('/lost', owner, {
       itemId: null,
       analysis: item,
+      imageBase64: referencePng,
+      mediaType: 'image/png',
+      metadata: { capturedAt: '2018-01-01T07:00:00Z', nearestPlaceId: 'sports' },
       lastSeenPlaceId: 'eng',
       lastSeenFloor: 1,
       lastSeenRoom: 'B-204',
       likelyPlaceIds: ['eng'],
-      lastSeenAt: new Date(Date.now() - 900000).toISOString(),
+      lastSeenAt,
     })
+    assert.equal(report.hasReferencePhoto, true)
     const storedReport = (await api('/lost', owner)).find((entry) => entry.id === report.id)
     assert.equal(storedReport.lastSeenFloor, 1)
     assert.equal(storedReport.lastSeenRoom, 'B-204')
+    assert.equal(storedReport.hasReferencePhoto, true)
+    assert.equal(storedReport.lastSeenAt, lastSeenAt)
+    assert.equal(storedReport.lastSeenPlaceId, 'eng')
+    assert.ok(!JSON.stringify(storedReport).includes(referencePng))
+    const referenceRoute = '/lost/' + report.id + '/reference'
+    assert.deepEqual(await api(referenceRoute, owner), { imageBase64: referencePng, mediaType: 'image/png' })
+    for (const outsider of [finder, desk, 'u_murat'])
+      assert.equal((await send(referenceRoute, outsider)).status, 404)
+    assert.equal((await fetch(base + referenceRoute)).status, 403)
+    assert.equal((await fetch('http://127.0.0.1:' + port + '/uploads/' + report.id + '.png')).status, 404)
+    assert.equal(
+      (
+        await send('/lost', owner, {
+          analysis: item,
+          imageBase64: 'bm90IGFuIGltYWdl',
+          mediaType: 'image/jpeg',
+        })
+      ).status,
+      400,
+    )
     const capturedAt = new Date().toISOString()
     const { post } = await api('/found', finder, {
       analysis: { ...item, secretDetail: secret, secretQuestion: 'Sapın altında ne var?' },
@@ -125,20 +156,12 @@ test(
       if (!match) await delay(100)
     }
     assert.ok(match?.probability >= 70, 'The owner sees an actionable match')
-    assert.deepEqual(Object.keys(match.breakdown).sort(), [
-      'attributes',
-      'location',
-      'time',
-      'visual',
-    ])
-    assert.ok(
-      (await api('/notifications')).some((n) => n.kind === 'match' && n.foundId === post.id),
-    )
+    assert.deepEqual(Object.keys(match.breakdown).sort(), ['attributes', 'location', 'time', 'visual'])
+    assert.ok((await api('/notifications')).some((n) => n.kind === 'match' && n.foundId === post.id))
     const claim = await api('/claims', owner, { foundId: post.id, answer: secret })
     assert.equal(claim.status, 'pending_staff')
     assert.ok(
-      !(await send('/claims/' + claim.id + '/decision', owner, { decision: 'approved', note: '' }))
-        .ok,
+      !(await send('/claims/' + claim.id + '/decision', owner, { decision: 'approved', note: '' })).ok,
     )
     const queue = await api('/claims?status=pending_staff', desk)
     assert.ok(queue.some((c) => c.id === claim.id))
@@ -153,5 +176,8 @@ test(
     assert.equal((await api('/stats', desk)).kpis.lostTotal, before.lostTotal + 1)
     const insights = await api('/stats/insights', desk, undefined, 'en')
     assert.ok(insights.insights.length >= 3)
+    await api('/dev/reset', 'u_murat', {})
+    assert.equal((await send(referenceRoute, owner)).status, 404)
+    assert.ok(!(await readdir(uploads)).some((name) => name.startsWith(report.id)))
   },
 )

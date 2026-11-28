@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { campusZone, campusInstant, completedDemoDay, shiftDay } from './campus-time'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
@@ -135,10 +136,7 @@ export function analysis(raw: unknown): ItemAnalysis {
 export function resolveTime(s: string) {
   const m = /^(?:-(\d+)d )?(\d{2}):(\d{2})$/.exec(s)
   if (!m) return new Date(s).toISOString()
-  const d = new Date()
-  d.setDate(d.getDate() - Number(m[1] || 0))
-  d.setHours(+m[2], +m[3], 0, 0)
-  return d.toISOString()
+  return campusInstant(shiftDay(db.demoDate, -Number(m[1] ?? 0)), m[2] + ':' + m[3])
 }
 export function haversine(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const r = Math.PI / 180,
@@ -169,8 +167,19 @@ export function metadata(
   const closest = location
     ? places.map((p) => ({ p, d: haversine(location, p) })).sort((a, b) => a.d - b.d)[0]
     : null
+  // One building pin may cover several venues. A selected venue breaks a GPS tie.
+  const selected = place(fallbackPlace ?? m.nearestPlaceId)
+  const tied =
+    closest &&
+    closest.d <= 200 &&
+    selected &&
+    location &&
+    Math.abs(haversine(location, selected) - closest.d) < 0.1
+      ? selected
+      : null
   const chosen =
     (m.source === 'manual' ? place(m.nearestPlaceId ?? fallbackPlace) : null) ??
+    tied ??
     (closest && closest.d <= 200 ? closest.p : null) ??
     (!location ? place(m.nearestPlaceId ?? fallbackPlace) : null)
   const floor =
@@ -200,6 +209,7 @@ export type InternalLost = LostReport & { viaMatch?: boolean }
 export type Personal = { items: OwnedItem[]; trail: TrailVisit[]; signals: ItemSignal[] }
 export const db = {
   revision: 0,
+  demoDate: completedDemoDay(seed, new Date()),
   users: [] as User[],
   found: [] as InternalFound[],
   lost: [] as InternalLost[],
@@ -208,14 +218,14 @@ export const db = {
   matches: [] as (Match & { reasonLang?: Lang })[],
   notifications: [] as (Notification & { titleEn: string; bodyEn: string })[],
 }
-export function personal(id: string): Personal {
+export function personal(id: string): Personal & { demoDate: string; demoTimeZone: string } {
   const data = structuredClone(seed.personal[id] ?? { items: [], trail: [], signals: [] }) as Personal
   for (const v of data.trail) {
     v.start = resolveTime(v.start)
     v.end = resolveTime(v.end)
   }
   for (const s of data.signals) s.at = resolveTime(s.at)
-  return data
+  return { ...data, demoDate: db.demoDate, demoTimeZone: campusZone }
 }
 export function event(
   kind: EngineEvent['kind'],
@@ -278,4 +288,7 @@ export function safeAnalysis(value: ItemAnalysis) {
   }
   return safe
 }
-export const pname = (id: string | null, lang: Lang) => localized(place(id)?.short ?? '—', lang)
+export function pname(id: string | null, lang: Lang) {
+  const p = place(id)
+  return p ? (lang === 'tr' ? (p.shortTr ?? localized(p.short, 'tr')) : p.short) : '—'
+}

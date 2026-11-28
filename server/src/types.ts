@@ -5,6 +5,7 @@ export type Role = "student" | "staff" | "admin";
 
 export interface Place {
   id: string; name: string; short: string;     // name = official Turkish name, short = English label
+  shortTr?: string; locationScope?: "venue" | "gate" | "building-proxy"; campusMapId?: number; osmBuildingId?: string;
   lat: number; lng: number;
   floors: number;                              // 1 = single storey
   groundAltitudeM: number | null;              // for floor estimation; null = unknown
@@ -78,6 +79,7 @@ export interface LostReport {
   analysis: ItemAnalysis;                        // owner's own (secret included, owner-only)
   lastSeenAt: string | null; lastSeenPlaceId: string | null;
   lastSeenFloor?: number | null; lastSeenRoom?: string | null;
+  hasReferencePhoto?: boolean;
   likelyPlaceIds: string[];                      // ranked, from the AI retrace
   status: LostStatus; createdAt: string; resolvedAt: string | null;
   synthetic?: boolean;

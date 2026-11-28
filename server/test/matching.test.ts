@@ -6,13 +6,83 @@ import { analysis, db, personal, seed, now, type InternalFound, type InternalLos
 import { reset } from '../src/history'
 import { compare, enqueue, resetEngine, sweep } from '../src/engine'
 import { localized } from '../src/i18n'
-import { publicFound, stats } from '../src/stats'
+import { publicFound, stats, mapPoints } from '../src/stats'
 import { claimView } from '../src/claims'
 import { event, eventView, notify, notificationView } from '../src/data'
 import { bi } from '../src/i18n'
 import { conflicts, inferItem } from '../src/tasks'
+import { campusDay, completedDemoDay } from '../src/campus-time'
 
 process.env.REFIND_OFFLINE = '1'
+test('campus map markers stay on the named building pin for each layer', () => {
+  reset()
+  const points = mapPoints(60, ['lost', 'found', 'held'], ['eng'], 'tr')
+  assert.deepEqual(new Set(points.map((p) => p.kind)), new Set(['lost', 'found', 'held', 'retrace']))
+  for (const p of points) {
+    const canonical = seed.places.find((v: { id: string }) => v.id === p.placeId)
+    assert.equal(p.lat, canonical.lat, p.id)
+    assert.equal(p.lng, canonical.lng, p.id)
+  }
+})
+test('morning and afternoon rehearsals use the last complete Istanbul script, even with a different laptop timezone', async () => {
+  const originalTZ = process.env.TZ
+  try {
+    process.env.TZ = 'America/Los_Angeles'
+    for (const [instant, expectedDay] of [
+      ['2026-11-28T05:00:00Z', '2026-11-27'],
+      ['2026-11-28T11:29:59Z', '2026-11-27'],
+      ['2026-11-28T11:30:00Z', '2026-11-28'],
+      ['2026-11-28T13:45:00Z', '2026-11-28'],
+    ]) {
+      const current = new Date(instant)
+      reset(current)
+      const day = personal('u_elif')
+      assert.equal(day.demoDate, expectedDay)
+      assert.equal(day.demoTimeZone, 'Europe/Istanbul')
+      const last = day.signals.filter((s) => s.itemId === 'it_airpods').at(-1)!
+      assert.equal(last.at, expectedDay + 'T09:52:00.000Z')
+      const times = [
+        ...day.signals.map((s) => s.at),
+        ...day.trail.flatMap((v) => [v.start, v.end]),
+        ...db.found.filter((f) => !f.synthetic).flatMap((f) => [f.foundAt, f.createdAt]),
+        ...db.lost.filter((l) => !l.synthetic).flatMap((l) => [l.lastSeenAt!, l.createdAt]),
+      ]
+      assert.ok(times.every((s) => Date.parse(s) <= current.getTime()))
+      const idCard = db.found.find((f) => f.id === 'f_id_card')!
+      assert.equal(campusDay(Date.parse(idCard.foundAt)), expectedDay)
+      const source = day.items.find((i) => i.id === 'it_airpods')!
+      const lost = {
+        ...db.lost[0],
+        analysis: source,
+        lastSeenAt: last.at,
+        lastSeenPlaceId: 'library-study',
+        likelyPlaceIds: ['library-study'],
+      }
+      const live = {
+        ...idCard,
+        analysis: source,
+        foundAt: current.toISOString(),
+        foundPlaceId: 'library-study',
+      }
+      assert.ok(compare(lost, live).probability >= 70)
+      assert.ok(
+        compare(lost, { ...live, foundAt: new Date(Date.parse(last.at) - 60000).toISOString() })
+          .probability <= 20,
+      )
+    }
+    assert.equal(
+      completedDemoDay(
+        { ...seed, found: [...seed.found, { foundAt: '18:00', createdAt: '18:05' }] },
+        new Date('2026-11-28T15:03:00Z'),
+      ),
+      '2026-11-27',
+    )
+  } finally {
+    if (originalTZ === undefined) delete process.env.TZ
+    else process.env.TZ = originalTZ
+    reset()
+  }
+})
 test('an explicitly different bottle stays independent of the saved item and its signals', async () => {
   reset()
   const p = localized(personal('u_elif'), 'tr')

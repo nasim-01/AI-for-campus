@@ -11,6 +11,7 @@ import {
   type InternalLost,
 } from './data'
 import type { Category } from './types'
+import { campusDay, campusInstant, completedDemoDay, shiftDay } from './campus-time'
 export function rng(seed: number) {
   return () => {
     let t = (seed += 0x6d2b79f5)
@@ -19,7 +20,7 @@ export function rng(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
-function history() {
+function history(reference: Date) {
   const m = seed.historyModel,
     r = rng(m.seed)
   function pick<T>(xs: T[]): T {
@@ -65,7 +66,7 @@ function history() {
       finderId: pick(people).id,
       analysis: a,
       photoUrl: null,
-      metadata: metadata({ lat: p.lat, lng: p.lng, capturedAt: at, source: 'device_gps' }),
+      metadata: metadata({ lat: p.lat, lng: p.lng, capturedAt: at, source: 'device_gps' }, p.id),
       foundPlaceId: where,
       foundAt: at,
       heldAtPlaceId: held,
@@ -78,16 +79,18 @@ function history() {
       synthetic: true,
     })
   }
-  const todayStart = new Date()
-  todayStart.setHours(0, 0, 0, 0)
+  const today = campusDay(reference)
+  const todayStart = new Date(campusInstant(today, '00:00'))
   for (let day = m.days; day >= 1; day--) {
-    const date = new Date()
-    date.setDate(date.getDate() - day)
+    const date = shiftDay(today, -day)
     const iso = () => {
-      date.setHours(hour(), Math.floor(r() * 60), 0, 0)
-      return date.toISOString()
+      const hh = String(hour()).padStart(2, '0'),
+        mm = String(Math.floor(r() * 60)).padStart(2, '0')
+      return campusInstant(date, hh + ':' + mm)
     }
-    const n = poisson([0, 6].includes(date.getDay()) ? m.lostPerWeekendDay : m.lostPerWeekday)
+    const n = poisson(
+      [0, 6].includes(new Date(date + 'T00:00:00Z').getUTCDay()) ? m.lostPerWeekendDay : m.lostPerWeekday,
+    )
     let paired = 0
     for (let i = 0; i < n; i++) {
       const cat = category(),
@@ -136,8 +139,9 @@ function history() {
     }
   }
 }
-export function reset() {
+export function reset(reference = new Date()) {
   db.revision++
+  db.demoDate = completedDemoDay(seed, reference)
   db.users = structuredClone(seed.users)
   db.found = seed.found.map((f: InternalFound) => {
     const p = place(f.foundPlaceId)!,
@@ -147,13 +151,16 @@ export function reset() {
       analysis: analysis(f.analysis),
       foundAt,
       createdAt: resolveTime(f.createdAt),
-      metadata: metadata({
-        lat: p.lat,
-        lng: p.lng,
-        accuracyM: 12,
-        source: 'device_gps',
-        capturedAt: foundAt,
-      }),
+      metadata: metadata(
+        {
+          lat: p.lat,
+          lng: p.lng,
+          accuracyM: 12,
+          source: 'device_gps',
+          capturedAt: foundAt,
+        },
+        p.id,
+      ),
       custody: place(f.heldAtPlaceId)?.isOfficialDesk ? 'at_desk' : 'with_finder',
       returnedTo: null,
       returnedAt: null,
@@ -161,6 +168,7 @@ export function reset() {
   })
   db.lost = seed.lost.map((l: InternalLost) => ({
     ...l,
+    hasReferencePhoto: false,
     analysis: analysis(l.analysis),
     lastSeenAt: l.lastSeenAt ? resolveTime(l.lastSeenAt) : null,
     createdAt: resolveTime(l.createdAt),
@@ -169,5 +177,5 @@ export function reset() {
   db.matches = []
   db.claims = []
   db.notifications = []
-  history()
+  history(reference)
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { campusZone } from './campus-time'
 import {
   analysis,
   analysisSchema,
@@ -95,6 +96,7 @@ const clock = (s: string, lang: Lang) =>
   new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', {
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: campusZone,
     hour12: false,
   }).format(new Date(s))
 function evidence(itemId: string | null, p: Personal, lang: Lang) {
@@ -267,14 +269,12 @@ export async function assist(raw: unknown, userId: string, lang: Lang): Promise<
             .map((s) => ({ ...s, place: pname(s.placeId, lang) }))
         : [],
       found: available.map(minimal),
-      matches: matches
-        .slice(0, 5)
-        .map((m) => ({
-          id: m.foundId,
-          p: m.probability,
-          heldAt: pname(m.post.heldAtPlaceId, lang),
-          reason: m.reason,
-        })),
+      matches: matches.slice(0, 5).map((m) => ({
+        id: m.foundId,
+        p: m.probability,
+        heldAt: pname(m.post.heldAtPlaceId, lang),
+        reason: m.reason,
+      })),
       retraceEvidence: ev.picks,
     },
   )
