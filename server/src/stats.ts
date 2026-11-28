@@ -39,7 +39,7 @@ export function prediction(cat:Category,placeId:string|null,lang:Lang):Predictio
 }
 export function publicFound(f:InternalFound,lang:Lang):FoundPost{
  const a=safeAnalysis(f.analysis)
- return {...f,analysis:localized(a,lang),heldNote:localized(f.heldNote,lang),hasSecret:!!f.analysis.secretDetail,prediction:prediction(a.category,f.foundPlaceId,lang)}
+ return {...f,photoUrl:f.analysis.secretDetail||a.category==='id_card'?null:f.photoUrl,analysis:localized(a,lang),heldNote:localized(f.heldNote,lang),hasSecret:!!f.analysis.secretDetail,prediction:prediction(a.category,f.foundPlaceId,lang)}
 }
 export function mapPoints(days:number,layers:string[],focus:string[],lang:Lang){
  const points:(MapPoint&{categoryCounts?:Record<string,number>})[]=[],t=start(days)

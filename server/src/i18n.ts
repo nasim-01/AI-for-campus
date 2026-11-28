@@ -54,6 +54,10 @@ silver|gümüş
 grey|gri
 brown|kahverengi
 pink|pembe
+yellow|sarı
+purple|mor
+orange|turuncu
+transparent|şeffaf
 plastic|plastik
 steel|çelik
 small scratch near the hinge|menteşe yanında küçük çizik
