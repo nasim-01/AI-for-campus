@@ -13,7 +13,7 @@ Hackathon "AI for Campus" · **hard deadline 15:00 (GMT+3)** · AI is BYOK via a
 | `02-architecture-and-contract.md` | **Source of truth:** stack, campus, roles, data types, probability model, engine, REST API, AI tasks + provider chain |
 | `03-backend.md` | Backend build order: store + history generator, provider chain (code), AI tasks, engine, claims, stats |
 | `04-app.md` | Student app build order (Expo, phone + web): screens, metadata capture, map embed, notifications |
-| `05-seed-data.json` | Demo data: 13 real PAÜ places (**approximate coordinates, verify them**), users and roles, Elif's day, found board, lost reports, the 60-day history model |
+| `05-seed-data.json` | Demo data for 13 PAÜ service locations with [verified building and gate coordinates](campus-locations.md), users and roles, Elif's day, found board, lost reports and the 60-day history model |
 | `06-demo-and-pitch.md` | ~4-minute script (4 scenes), rehearsal checklist, backup plan, judge Q&A |
 | `07-design-system.md` | Visual direction, `theme.ts` tokens, CSS variables for the web pages, fonts, components, motion |
 | `08-screen-specs.md` | Every screen + the admin dashboard: mockups, states, microcopy, navigation, demo polish, cut list |

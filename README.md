@@ -31,8 +31,8 @@ For an Android phone connected over USB with ADB already authorized, use `npm ru
 ## Four-minute classroom demo
 
 1. **Show the private trail.** Open Elif’s view and replay her simulated day. Point to the Bluetooth connection in the library and the meal-card swipe. These are replayable demo events. Real foreground GPS is an optional setting. The institutional dashboard uses aggregate item reports.
-2. **Report the object on the desk.** Describe it in Turkish. For a blue bottle, try *“Mavi çelik mataramı mühendislikteki sınıfta unuttum.”* Confirm the lost report and its last-seen building. Choose the same building when posting the find.
-3. **Photograph it live as Can.** Show the analysis before publishing. Read the object description, color, distinguishing features, provider and capture information. Choose the classroom manually if indoor GPS is unavailable. Add a private question and answer if the item has no visible distinguishing mark. Hand it in at the security desk.
+2. **Report the object on the desk.** Describe it in Turkish. For a blue bottle, try *“Mavi çelik mataramı mühendislikteki sınıfta unuttum.”* If Elif has a previous picture, select **İlana fotoğraf ekle**. She can also start with **Fotoğrafla kayıp bildir** in the assistant or profile. Refind analyzes her photo with the same vision model as a found item. Elif confirms the last-seen building and time separately. She can reopen the private reference image under her own lost reports.
+3. **Photograph it live as Can.** Show the analysis before publishing. Read the object description, color, distinguishing features, provider and capture information. Choose the classroom manually if indoor GPS is unavailable. Add a private ownership detail if needed. Hand the object in at the security desk.
 4. **Close the recovery.** Open the match in Elif’s view, show its score breakdown and submit a claim. Approve it in the staff queue and show the four-digit code on Elif’s screen. Switch to the institutional dashboard to show recovery rate, time to return, categories, heatmap and insights.
 
 The seeded alternative uses *“AirPods kulaklığımı kaybettim”* to retrace Elif’s day and *“Öğrenci kimliğimi kaybettim”* for an existing found item. At startup or reset, the server dates the full replay to the most recent completed demo day in Istanbul. Before its final event (currently 14:30), the replay is dated yesterday. Live camera posts keep their actual capture time. Item records live in server memory for the rehearsal. Restarting the server reloads the seed. Demo identity switching is intended for a trusted local network.
@@ -40,6 +40,8 @@ The seeded alternative uses *“AirPods kulaklığımı kaybettim”* to retrace
 For a camera-free rehearsal, use the included [espresso photograph](demo/espresso.png). Report a brown espresso cup and saucer first, then select the photograph in the finder view. The same vision endpoint analyzes uploads and live captures. The photograph is by Rachel Michetti at Pikolo Espresso Bar and was released under CC0. [Photo provenance](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.coffee)
 
 ## Verify
+
+The [57-second Turkish backup video](demo/refind-tr.mp4) shows an actual rehearsal from an owner’s reference photo to pickup and campus analytics. All map layers use PAÜ’s published pins. Indoor services share the coordinate of their building. [Campus location sources and footprint checks](plan/campus-locations.md)
 
 ```sh
 npm run typecheck
